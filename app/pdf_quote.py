@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import io
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -198,38 +200,55 @@ def generate_quote_pdf(quote_data: dict[str, Any], output_path: Path) -> Path:
 
         title = str(item.get("title") or "Pièce imprimée en 3D")
         details = str(item.get("details") or "").strip()
+        thumb_data = str(item.get("thumbnail") or "").strip()
+        thumb_bytes: bytes | None = None
+        if thumb_data.startswith("data:image/") and "," in thumb_data:
+            try:
+                thumb_bytes = base64.b64decode(thumb_data.split(",", 1)[1])
+            except Exception:
+                thumb_bytes = None
+
+        text_x = 32 if thumb_bytes else 14
+        text_w = col_w[0] - (20 if thumb_bytes else 2)
 
         fill = row_idx % 2 == 1
         pdf.set_fill_color(246, 246, 248)
         pdf.set_text_color(25, 25, 30)
 
         y_row_start = pdf.get_y()
-        pdf.set_xy(14, y_row_start + 2)
+        pdf.set_xy(text_x, y_row_start + 2)
         pdf.set_font(ff, "B", 9.5)
-        pdf.multi_cell(col_w[0] - 2, 4.8, title)
+        pdf.multi_cell(text_w, 4.8, title)
 
         if details:
-            pdf.set_x(14)
+            pdf.set_x(text_x)
             pdf.set_font(ff, "", 8)
             pdf.set_text_color(105, 105, 115)
-            pdf.multi_cell(col_w[0] - 2, 4.0, details)
+            pdf.multi_cell(text_w, 4.0, details)
 
-        y_row_end = max(pdf.get_y() + 2, y_row_start + 10)
+        min_row_h = 14.5 if thumb_bytes else 10
+        y_row_end = max(pdf.get_y() + 2, y_row_start + min_row_h)
         row_h = y_row_end - y_row_start
 
         if fill:
             pdf.set_fill_color(248, 248, 250)
             pdf.rect(14, y_row_start, sum(col_w), row_h, style="F")
             # Redraw text over fill
-            pdf.set_xy(14, y_row_start + 2)
+            pdf.set_xy(text_x, y_row_start + 2)
             pdf.set_font(ff, "B", 9.5)
             pdf.set_text_color(25, 25, 30)
-            pdf.multi_cell(col_w[0] - 2, 4.8, title)
+            pdf.multi_cell(text_w, 4.8, title)
             if details:
-                pdf.set_x(14)
+                pdf.set_x(text_x)
                 pdf.set_font(ff, "", 8)
                 pdf.set_text_color(105, 105, 115)
-                pdf.multi_cell(col_w[0] - 2, 4.0, details)
+                pdf.multi_cell(text_w, 4.0, details)
+
+        if thumb_bytes:
+            try:
+                pdf.image(io.BytesIO(thumb_bytes), x=15, y=y_row_start + 2, w=15, h=10.5)
+            except Exception:
+                pass
 
         # Numeric cells
         pdf.set_xy(14 + col_w[0], y_row_start + 2)

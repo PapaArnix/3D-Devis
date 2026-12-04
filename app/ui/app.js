@@ -10,7 +10,10 @@ const state = {
   quoteItems: [],
   lastCalc: null,
   config: null,
+  currentThumbnail: "",
 };
+
+let viewer3d = null;
 
 function fmtEur(val) {
   return (
@@ -176,10 +179,18 @@ function renderQuoteItems() {
 
   state.quoteItems.forEach((item, idx) => {
     const lineHt = item.quantity * item.unit_ht;
+    const thumbHtml = item.thumbnail
+      ? `<img src="${item.thumbnail}" class="thumb-mini" style="margin-right:8px;" />`
+      : "";
     html += `<tr>
       <td>
-        <input type="text" value="${escapeHtml(item.title)}" onchange="updateLine(${idx}, 'title', this.value)" style="margin-bottom:4px; font-weight:600;" />
-        <input type="text" value="${escapeHtml(item.details)}" onchange="updateLine(${idx}, 'details', this.value)" placeholder="Détails (matière, temps...)" style="font-size:12px; color:#a1a1aa;" />
+        <div style="display:flex; align-items:center;">
+          ${thumbHtml}
+          <div style="flex:1;">
+            <input type="text" value="${escapeHtml(item.title)}" onchange="updateLine(${idx}, 'title', this.value)" style="margin-bottom:4px; font-weight:600;" />
+            <input type="text" value="${escapeHtml(item.details)}" onchange="updateLine(${idx}, 'details', this.value)" placeholder="Détails (matière, temps...)" style="font-size:12px; color:#a1a1aa;" />
+          </div>
+        </div>
       </td>
       <td class="num" style="width:72px;">
         <input type="number" min="1" step="1" value="${item.quantity}" onchange="updateLine(${idx}, 'quantity', parseInt(this.value)||1)" />
@@ -254,6 +265,7 @@ function addCurrentProjectToQuote() {
     quantity: res.quantity,
     unit_ht: unitHt,
     vat_percent: inputs.vat_percent,
+    thumbnail: state.currentThumbnail || "",
   });
   renderQuoteItems();
   showToast(`« ${inputs.project_name} » ajouté au devis !`);
@@ -653,8 +665,19 @@ async function importSlicerFile() {
       onMaterialChange();
     }
   }
+
+  if (res.mesh && res.mesh.has_mesh && viewer3d) {
+    document.getElementById("viewer3dCard").style.display = "block";
+    viewer3d.setMesh(res.mesh.triangles);
+    const dims = res.mesh.dimensions;
+    document.getElementById("viewer3dDims").textContent = dims
+      ? `Dimensions : ${dims.x} × ${dims.y} × ${dims.z} mm`
+      : "Modèle 3D chargé";
+    state.currentThumbnail = viewer3d.captureThumbnail();
+  }
+
   await runCalculation();
-  showToast(`Fichier slicer importé (${d.weight_g ?? "?"} g, ${d.print_hours ?? 0}h${d.print_minutes ?? 0}m) !`);
+  showToast(`Fichier importé (${d.weight_g ?? "?"} g, ${d.print_hours ?? 0}h${d.print_minutes ?? 0}m) !`);
 }
 
 /* --- MULTI-COULEURS / AMS --- */
@@ -737,6 +760,7 @@ async function saveCurrentToCatalog() {
   const entry = {
     name: inputs.project_name || "Pièce sans nom",
     inputs,
+    thumbnail: state.currentThumbnail || "",
     summary: {
       price_ht: res.price_ht_per_piece,
       price_ttc: res.price_ttc_per_piece,
@@ -772,8 +796,9 @@ function renderCatalog() {
     const inp = c.inputs || {};
     const sum = c.summary || {};
     const unit = inp.technology === "RESIN" ? "ml" : "g";
+    const thumb = c.thumbnail ? `<img src="${c.thumbnail}" class="thumb-mini" style="margin-right:8px;" />` : "";
     html += `<tr>
-      <td style="font-weight:700;">${escapeHtml(c.name)}</td>
+      <td style="font-weight:700;">${thumb}${escapeHtml(c.name)}</td>
       <td>${escapeHtml(inp.technology || "FDM")} • ${escapeHtml(inp.material_name || "")}</td>
       <td class="num">${fmtNum(sum.corrected_weight)} ${unit}</td>
       <td class="num">${fmtNum(sum.total_print_hours)} h</td>
@@ -811,6 +836,7 @@ window.addCatalogToQuote = function (cid) {
     quantity: inp.quantity || 1,
     unit_ht: sum.price_ht || 0,
     vat_percent: inp.vat_percent || 0,
+    thumbnail: item.thumbnail || "",
   });
   renderQuoteItems();
   showToast(`« ${item.name} » ajouté au devis !`);
@@ -938,6 +964,18 @@ async function initApp() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  if (window.SimpleViewer3D) {
+    viewer3d = new window.SimpleViewer3D("viewer3dCanvas");
+  }
+  const btnCap = document.getElementById("btnCaptureThumb");
+  if (btnCap) {
+    btnCap.addEventListener("click", () => {
+      if (!viewer3d) return;
+      state.currentThumbnail = viewer3d.captureThumbnail();
+      showToast("Miniature 3D capturée pour le devis et le catalogue !");
+    });
+  }
+
   document.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });

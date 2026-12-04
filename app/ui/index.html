@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>3D Devis — Calculateur &amp; Devis Impression 3D</title>
+  <link rel="icon" type="image/png" href="icon.png" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -36,7 +37,7 @@
         <input type="text" id="new_profile_name" placeholder="Nom du profil (ex: Bambu P1S)" />
         <button class="btn btn-secondary btn-sm" id="btnSaveProfile">Enregistrer profil</button>
         <button class="btn btn-danger" id="btnDeleteProfile" title="Supprimer le profil sélectionné">Supprimer</button>
-        <button class="btn btn-primary btn-sm" id="btnImportSlicer" title="Importer poids & durée depuis un .gcode ou .3mf">Importer .gcode / .3mf</button>
+        <button class="btn btn-primary btn-sm" id="btnImportSlicer" title="Importer un modèle 3D (.3mf, .stl) ou un .gcode">Importer .3mf / .stl / .gcode</button>
       </div>
 
       <div class="calc-layout">
@@ -289,6 +290,17 @@
 
         <!-- PANNEAU DROIT : RÉSUMÉ DU CALCUL -->
         <aside class="summary-sticky">
+          <div class="card" id="viewer3dCard" style="display:none; padding:12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+              <div class="card-title" style="margin:0;">Aperçu 3D</div>
+              <button class="btn btn-secondary btn-sm" id="btnCaptureThumb" style="padding:4px 8px; font-size:11px;">Capturer miniature</button>
+            </div>
+            <div class="viewer3d-wrap">
+              <canvas id="viewer3dCanvas" width="320" height="190"></canvas>
+            </div>
+            <div class="viewer3d-dims" id="viewer3dDims">Dimensions : —</div>
+          </div>
+
           <div class="summary-card">
             <div class="summary-header">Résumé du calcul</div>
             <div class="summary-body">
@@ -585,6 +597,7 @@
   </main>
 
   <div class="toast" id="toast"></div>
+  <script src="viewer3d.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

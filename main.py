@@ -23,7 +23,7 @@ from app.calculator import (
     example_inputs,
 )
 from app.pdf_quote import generate_quote_pdf
-from app.slicer_parser import parse_slicer_file
+from app.slicer_parser import extract_mesh_preview, parse_slicer_file
 from app.storage import (
     EXPORT_DIR,
     append_quote_history,
@@ -127,7 +127,7 @@ class DesktopAPI:
             return {"ok": False, "error": "Fenêtre non disponible"}
         paths = webview.windows[0].create_file_dialog(
             webview.OPEN_DIALOG,
-            file_types=("Fichiers Slicer (*.gcode;*.3mf)", "Tous les fichiers (*.*)"),
+            file_types=("Modèles 3D & Slicer (*.3mf;*.stl;*.gcode)", "Tous les fichiers (*.*)"),
         )
         if not paths:
             return {"ok": False, "cancelled": True}
@@ -135,8 +135,15 @@ class DesktopAPI:
 
     def parse_slicer_path(self, path_str: str) -> dict[str, Any]:
         try:
-            data = parse_slicer_file(path_str)
-            return {"ok": True, "data": data}
+            p = Path(path_str)
+            suffix = p.suffix.lower()
+            data: dict[str, Any] = {"project_name": p.stem}
+            if suffix in (".gcode", ".3mf"):
+                data = parse_slicer_file(p)
+            mesh = {"has_mesh": False, "triangles": [], "dimensions": None}
+            if suffix in (".stl", ".3mf"):
+                mesh = extract_mesh_preview(p)
+            return {"ok": True, "data": data, "mesh": mesh}
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
