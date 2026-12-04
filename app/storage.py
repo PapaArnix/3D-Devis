@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 import uuid
 from datetime import datetime
@@ -23,6 +24,8 @@ CONFIG_FILE = DATA_DIR / "config.json"
 QUOTES_FILE = DATA_DIR / "quotes_history.json"
 PROFILES_FILE = DATA_DIR / "machine_profiles.json"
 STOCK_FILE = DATA_DIR / "filament_stock.json"
+CLIENTS_FILE = DATA_DIR / "clients.json"
+CATALOG_FILE = DATA_DIR / "parts_catalog.json"
 EXPORT_DIR = _BASE_DIR / "devis_pdf"
 
 
@@ -36,6 +39,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "vat_mention": "TVA non applicable, art. 293 B du CGI",
         "payment_terms": "Paiement à réception de facture ou 30% d'acompte à la commande.",
         "validity_days": 30,
+        "logo_path": "",
     },
     "defaults": {
         "kwh_price": 0.21,
@@ -45,6 +49,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "labor_rate_per_h": 15.0,
     },
     "last_quote_seq": 0,
+    "last_invoice_seq": 0,
 }
 
 
@@ -242,3 +247,105 @@ def deduct_stock(item_id: str, amount: float) -> list[dict[str, Any]]:
             break
     STOCK_FILE.write_text(json.dumps(stock, indent=2, ensure_ascii=False), encoding="utf-8")
     return stock
+
+
+def next_invoice_number(increment: bool = False) -> str:
+    config = load_config()
+    seq = int(config.get("last_invoice_seq", 0)) + 1
+    if increment:
+        config["last_invoice_seq"] = seq
+        save_config(config)
+    year = datetime.now().year
+    return f"FAC-{year}-{seq:03d}"
+
+
+def save_company_logo(src_path: str | Path) -> str:
+    """Copie le logo dans DATA_DIR et met à jour la configuration."""
+    ensure_dirs()
+    src = Path(src_path)
+    if not src.exists():
+        raise FileNotFoundError(f"Logo introuvable : {src}")
+    ext = src.suffix.lower() or ".png"
+    dest = DATA_DIR / f"company_logo{ext}"
+    shutil.copy2(src, dest)
+    cfg = load_config()
+    cfg["company"]["logo_path"] = str(dest)
+    save_config(cfg)
+    return str(dest)
+
+
+def update_quote_status(entry_id: str, status: str) -> list[dict[str, Any]]:
+    ensure_dirs()
+    history = load_quotes_history()
+    for item in history:
+        if item.get("id") == entry_id:
+            item["status"] = status
+            break
+    QUOTES_FILE.write_text(json.dumps(history, indent=2, ensure_ascii=False), encoding="utf-8")
+    return history
+
+
+def load_clients() -> list[dict[str, Any]]:
+    ensure_dirs()
+    if not CLIENTS_FILE.exists():
+        return []
+    try:
+        data = json.loads(CLIENTS_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except (json.JSONDecodeError, OSError):
+        return []
+
+
+def save_client(client: dict[str, Any]) -> list[dict[str, Any]]:
+    ensure_dirs()
+    clients = load_clients()
+    cid = client.get("id") or str(uuid.uuid4())[:8]
+    client["id"] = cid
+    for idx, existing in enumerate(clients):
+        if existing.get("id") == cid:
+            clients[idx] = client
+            break
+    else:
+        clients.append(client)
+    CLIENTS_FILE.write_text(json.dumps(clients, indent=2, ensure_ascii=False), encoding="utf-8")
+    return clients
+
+
+def delete_client(client_id: str) -> list[dict[str, Any]]:
+    ensure_dirs()
+    clients = [c for c in load_clients() if c.get("id") != client_id]
+    CLIENTS_FILE.write_text(json.dumps(clients, indent=2, ensure_ascii=False), encoding="utf-8")
+    return clients
+
+
+def load_catalog() -> list[dict[str, Any]]:
+    ensure_dirs()
+    if not CATALOG_FILE.exists():
+        return []
+    try:
+        data = json.loads(CATALOG_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except (json.JSONDecodeError, OSError):
+        return []
+
+
+def save_catalog_item(item: dict[str, Any]) -> list[dict[str, Any]]:
+    ensure_dirs()
+    catalog = load_catalog()
+    cid = item.get("id") or str(uuid.uuid4())[:8]
+    item["id"] = cid
+    for idx, existing in enumerate(catalog):
+        if existing.get("id") == cid:
+            catalog[idx] = item
+            break
+    else:
+        catalog.insert(0, item)
+    CATALOG_FILE.write_text(json.dumps(catalog, indent=2, ensure_ascii=False), encoding="utf-8")
+    return catalog
+
+
+def delete_catalog_item(item_id: str) -> list[dict[str, Any]]:
+    ensure_dirs()
+    catalog = [c for c in load_catalog() if c.get("id") != item_id]
+    CATALOG_FILE.write_text(json.dumps(catalog, indent=2, ensure_ascii=False), encoding="utf-8")
+    return catalog

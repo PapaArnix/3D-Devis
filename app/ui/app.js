@@ -4,6 +4,9 @@ const state = {
   presets: {},
   profiles: [],
   stock: [],
+  clients: [],
+  catalog: [],
+  amsRows: [],
   quoteItems: [],
   lastCalc: null,
   config: null,
@@ -73,6 +76,22 @@ async function runCalculation() {
   if (!window.pywebview || !window.pywebview.api) return;
   const inputs = getCalcInputs();
   const res = await window.pywebview.api.calculate(inputs);
+
+  // Tarif dégressif par quantité si activé
+  let tierDiscountPct = 0;
+  if (document.getElementById("tier_discount_enabled").checked) {
+    if (res.quantity >= 50) tierDiscountPct = 20;
+    else if (res.quantity >= 10) tierDiscountPct = 10;
+  }
+  const factor = 1 - tierDiscountPct / 100;
+  const effHt = round2(res.price_ht_per_piece * factor);
+  const effVat = round2(res.vat_amount_per_piece * factor);
+  const effTtc = round2(effHt + effVat);
+  const effBatchTtc = round2(effTtc * res.quantity);
+
+  res.effective_ht_per_piece = effHt;
+  res.effective_ttc_per_piece = effTtc;
+  res.tier_discount_pct = tierDiscountPct;
   state.lastCalc = { inputs, res };
 
   const unitLabel = inputs.technology === "RESIN" ? "ml" : "g";
@@ -96,17 +115,18 @@ async function runCalculation() {
 
   document.getElementById("sum_total_cost").textContent = fmtEur(res.total_cost_per_piece);
   document.getElementById("sum_margin").textContent = fmtEur(res.margin_amount_per_piece);
-  document.getElementById("sum_ht").textContent = fmtEur(res.price_ht_per_piece);
-  document.getElementById("sum_vat").textContent = fmtEur(res.vat_amount_per_piece);
+  document.getElementById("sum_ht").textContent = fmtEur(effHt);
+  document.getElementById("sum_vat").textContent = fmtEur(effVat);
   document.getElementById("sum_breakeven").textContent = res.break_even_units
     ? `${res.break_even_units} objets vendus`
     : "—";
 
-  document.getElementById("sum_ttc").textContent = fmtEur(res.price_ttc_per_piece);
+  document.getElementById("sum_ttc").textContent = fmtEur(effTtc);
+  const tierText = tierDiscountPct > 0 ? ` • Remise volume -${tierDiscountPct}%` : "";
   document.getElementById("sum_batch_info").textContent =
     res.quantity > 1
-      ? `par pièce (Total lot ×${res.quantity} : ${fmtEur(res.total_ttc_batch)})`
-      : "par pièce";
+      ? `par pièce (Total lot ×${res.quantity} : ${fmtEur(effBatchTtc)}${tierText})`
+      : `par pièce${tierText}`;
 }
 
 function populateMaterialPresets() {
@@ -227,11 +247,12 @@ function addCurrentProjectToQuote() {
   if (!state.lastCalc) return;
   const { inputs, res } = state.lastCalc;
   const unit = inputs.technology === "RESIN" ? "ml" : "g";
+  const unitHt = res.effective_ht_per_piece ?? res.price_ht_per_piece;
   state.quoteItems.push({
     title: inputs.project_name,
     details: `${inputs.technology} • ${inputs.material_name} • ${fmtNum(res.corrected_weight)} ${unit} • ${fmtNum(res.total_print_hours)} h`,
     quantity: res.quantity,
-    unit_ht: res.price_ht_per_piece,
+    unit_ht: unitHt,
     vat_percent: inputs.vat_percent,
   });
   renderQuoteItems();
@@ -253,6 +274,10 @@ function loadCompanyFields(cfg) {
   document.getElementById("comp_validity").value = c.validity_days || 30;
   document.getElementById("comp_vat_mention").value = c.vat_mention || "";
   document.getElementById("comp_payment_terms").value = c.payment_terms || "";
+  const logoEl = document.getElementById("comp_logo_status");
+  if (logoEl) {
+    logoEl.textContent = c.logo_path ? "Logo configuré ✓" : "Aucun logo";
+  }
 }
 
 async function renderHistory() {
@@ -268,6 +293,7 @@ async function renderHistory() {
         <th>N° Devis</th>
         <th>Client</th>
         <th>Date</th>
+        <th>Statut</th>
         <th class="num">Total TTC</th>
         <th></th>
       </tr>
@@ -275,13 +301,22 @@ async function renderHistory() {
     <tbody>`;
   history.forEach((h, idx) => {
     const eid = escapeHtml(h.id || "");
+    const st = h.status || "En attente";
     html += `<tr>
       <td style="font-weight:700;">${escapeHtml(h.quote_number)}</td>
       <td>${escapeHtml(h.client_name)}</td>
       <td>${escapeHtml(h.issue_date)}</td>
+      <td>
+        <select class="status-select" onchange="changeQuoteStatus('${eid}', this.value)">
+          <option value="En attente" ${st === "En attente" ? "selected" : ""}>En attente</option>
+          <option value="Accepté" ${st === "Accepté" ? "selected" : ""}>Accepté</option>
+          <option value="Refusé" ${st === "Refusé" ? "selected" : ""}>Refusé</option>
+        </select>
+      </td>
       <td class="num" style="font-weight:700; color:var(--accent);">${fmtEur(h.total_ttc)}</td>
       <td style="text-align:right; white-space:nowrap; display:flex; gap:6px; justify-content:flex-end;">
         <button class="btn btn-secondary btn-sm" onclick="openPdfFile('${escapeHtml(h.pdf_path).replace(/\\/g, "\\\\")}')">Ouvrir</button>
+        <button class="btn btn-primary btn-sm" title="Convertir ce devis en Facture PDF" onclick="convertToInvoice('${eid}')">Facture</button>
         <button class="btn btn-danger" title="Supprimer de l'historique" onclick="deleteHistoryEntry('${eid}', ${idx})">✕</button>
       </td>
     </tr>`;
@@ -289,6 +324,23 @@ async function renderHistory() {
   html += `</tbody></table>`;
   container.innerHTML = html;
 }
+
+window.changeQuoteStatus = async function (entryId, status) {
+  if (!entryId) return;
+  await window.pywebview.api.set_quote_status(entryId, status);
+  showToast(`Statut mis à jour : ${status}`);
+};
+
+window.convertToInvoice = async function (entryId) {
+  if (!entryId) return;
+  const res = await window.pywebview.api.convert_quote_to_invoice(entryId);
+  if (res.ok) {
+    await renderHistory();
+    showToast(`Facture PDF générée : ${res.filename}`);
+  } else {
+    showToast(`Erreur : ${res.error}`);
+  }
+};
 
 window.openPdfFile = async function (path) {
   const ok = await window.pywebview.api.open_path(path);
@@ -581,18 +633,292 @@ async function saveStockForm() {
   showToast(`« ${name} » enregistré dans le stock.`);
 }
 
+/* --- IMPORT SLICER (.GCODE / .3MF) --- */
+async function importSlicerFile() {
+  const res = await window.pywebview.api.pick_slicer_file();
+  if (res.cancelled) return;
+  if (!res.ok) {
+    showToast(`Erreur import : ${res.error}`);
+    return;
+  }
+  const d = res.data || {};
+  if (d.project_name) document.getElementById("project_name").value = d.project_name;
+  if (d.weight_g != null) document.getElementById("weight_used").value = d.weight_g;
+  if (d.print_hours != null) document.getElementById("print_hours").value = d.print_hours;
+  if (d.print_minutes != null) document.getElementById("print_minutes").value = d.print_minutes;
+  if (d.material) {
+    const match = Object.keys(state.presets).find((k) => k.toLowerCase().includes(d.material.toLowerCase()));
+    if (match) {
+      document.getElementById("material_name").value = match;
+      onMaterialChange();
+    }
+  }
+  await runCalculation();
+  showToast(`Fichier slicer importé (${d.weight_g ?? "?"} g, ${d.print_hours ?? 0}h${d.print_minutes ?? 0}m) !`);
+}
+
+/* --- MULTI-COULEURS / AMS --- */
+function renderAmsRows() {
+  const container = document.getElementById("amsRows");
+  container.innerHTML = "";
+  state.amsRows.forEach((row, idx) => {
+    const div = document.createElement("div");
+    div.className = "ams-row";
+
+    const sel = document.createElement("select");
+    state.stock.forEach((s) => {
+      const opt = document.createElement("option");
+      opt.value = s.id;
+      opt.textContent = `${s.name} (${s.color_name || ""})`;
+      if (s.id === row.spool_id) opt.selected = true;
+      sel.appendChild(opt);
+    });
+    if (state.stock.length === 0) {
+      const opt = document.createElement("option");
+      opt.value = "";
+      opt.textContent = "Aucune bobine en stock";
+      sel.appendChild(opt);
+    }
+    sel.addEventListener("change", () => {
+      state.amsRows[idx].spool_id = sel.value;
+      syncAmsToInputs();
+    });
+
+    const inp = document.createElement("input");
+    inp.type = "number";
+    inp.min = "0";
+    inp.step = "1";
+    inp.value = row.grams;
+    inp.placeholder = "g";
+    inp.addEventListener("input", () => {
+      state.amsRows[idx].grams = parseFloat(inp.value) || 0;
+      syncAmsToInputs();
+    });
+
+    const delBtn = document.createElement("button");
+    delBtn.className = "btn btn-danger";
+    delBtn.textContent = "✕";
+    delBtn.type = "button";
+    delBtn.addEventListener("click", () => {
+      state.amsRows.splice(idx, 1);
+      renderAmsRows();
+      syncAmsToInputs();
+    });
+
+    div.appendChild(sel);
+    div.appendChild(inp);
+    div.appendChild(delBtn);
+    container.appendChild(div);
+  });
+}
+
+function syncAmsToInputs() {
+  if (!document.getElementById("ams_enabled").checked || state.amsRows.length === 0) return;
+  let totalG = 0;
+  let totalCost = 0;
+  state.amsRows.forEach((r) => {
+    const g = Math.max(0, Number(r.grams) || 0);
+    const spool = state.stock.find((s) => s.id === r.spool_id);
+    const price = spool ? Number(spool.price_per_kg) || 20 : Number(document.getElementById("material_price").value) || 20;
+    totalG += g;
+    totalCost += (g / 1000) * price;
+  });
+  document.getElementById("weight_used").value = round2(totalG);
+  if (totalG > 0) {
+    document.getElementById("material_price").value = round2((totalCost / totalG) * 1000);
+  }
+  runCalculation();
+}
+
+/* --- CATALOGUE DE PIÈCES --- */
+async function saveCurrentToCatalog() {
+  if (!state.lastCalc) return;
+  const { inputs, res } = state.lastCalc;
+  const entry = {
+    name: inputs.project_name || "Pièce sans nom",
+    inputs,
+    summary: {
+      price_ht: res.price_ht_per_piece,
+      price_ttc: res.price_ttc_per_piece,
+      corrected_weight: res.corrected_weight,
+      total_print_hours: res.total_print_hours,
+    },
+  };
+  state.catalog = await window.pywebview.api.save_catalog_entry(entry);
+  renderCatalog();
+  showToast(`« ${entry.name} » ajouté au catalogue !`);
+}
+
+function renderCatalog() {
+  const container = document.getElementById("catalogContainer");
+  if (!state.catalog || state.catalog.length === 0) {
+    container.innerHTML = `<div class="empty-state">Votre catalogue est vide.<br>Calculez une pièce puis cliquez sur <strong>« Sauvegarder dans le catalogue »</strong>.</div>`;
+    return;
+  }
+  let html = `<table class="quote-table">
+    <thead>
+      <tr>
+        <th>Pièce / Modèle</th>
+        <th>Matière</th>
+        <th class="num">Poids</th>
+        <th class="num">Durée</th>
+        <th class="num">P.U. HT</th>
+        <th class="num">P.U. TTC</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>`;
+  state.catalog.forEach((c) => {
+    const inp = c.inputs || {};
+    const sum = c.summary || {};
+    const unit = inp.technology === "RESIN" ? "ml" : "g";
+    html += `<tr>
+      <td style="font-weight:700;">${escapeHtml(c.name)}</td>
+      <td>${escapeHtml(inp.technology || "FDM")} • ${escapeHtml(inp.material_name || "")}</td>
+      <td class="num">${fmtNum(sum.corrected_weight)} ${unit}</td>
+      <td class="num">${fmtNum(sum.total_print_hours)} h</td>
+      <td class="num">${fmtEur(sum.price_ht)}</td>
+      <td class="num" style="font-weight:700; color:var(--accent);">${fmtEur(sum.price_ttc)}</td>
+      <td style="text-align:right; white-space:nowrap; display:flex; gap:6px; justify-content:flex-end;">
+        <button class="btn btn-secondary btn-sm" onclick="loadCatalogToCalc('${escapeHtml(c.id)}')">Calculateur</button>
+        <button class="btn btn-primary btn-sm" onclick="addCatalogToQuote('${escapeHtml(c.id)}')">+ Devis</button>
+        <button class="btn btn-danger" onclick="deleteCatalogEntry('${escapeHtml(c.id)}')">✕</button>
+      </td>
+    </tr>`;
+  });
+  html += `</tbody></table>`;
+  container.innerHTML = html;
+}
+
+window.loadCatalogToCalc = async function (cid) {
+  const item = state.catalog.find((c) => c.id === cid);
+  if (!item || !item.inputs) return;
+  setCalcInputs(item.inputs);
+  await runCalculation();
+  switchTab("calc");
+  showToast(`« ${item.name} » chargé dans le calculateur.`);
+};
+
+window.addCatalogToQuote = function (cid) {
+  const item = state.catalog.find((c) => c.id === cid);
+  if (!item) return;
+  const inp = item.inputs || {};
+  const sum = item.summary || {};
+  const unit = inp.technology === "RESIN" ? "ml" : "g";
+  state.quoteItems.push({
+    title: item.name,
+    details: `${inp.technology || "FDM"} • ${inp.material_name || ""} • ${fmtNum(sum.corrected_weight)} ${unit} • ${fmtNum(sum.total_print_hours)} h`,
+    quantity: inp.quantity || 1,
+    unit_ht: sum.price_ht || 0,
+    vat_percent: inp.vat_percent || 0,
+  });
+  renderQuoteItems();
+  showToast(`« ${item.name} » ajouté au devis !`);
+};
+
+window.deleteCatalogEntry = async function (cid) {
+  if (!confirm("Supprimer cette pièce du catalogue ?")) return;
+  state.catalog = await window.pywebview.api.delete_catalog_entry(cid);
+  renderCatalog();
+  showToast("Pièce supprimée du catalogue.");
+};
+
+/* --- CARNET DE CLIENTS --- */
+function renderClientsSelect(selectedId = null) {
+  const select = document.getElementById("saved_client_select");
+  const prev = selectedId ?? select.value;
+  select.innerHTML = `<option value="">— Nouveau client —</option>`;
+  state.clients.forEach((c) => {
+    const opt = document.createElement("option");
+    opt.value = c.id;
+    opt.textContent = c.name;
+    select.appendChild(opt);
+  });
+  if (prev && state.clients.some((c) => c.id === prev)) {
+    select.value = prev;
+  }
+}
+
+function onClientSelected() {
+  const cid = document.getElementById("saved_client_select").value;
+  if (!cid) return;
+  const c = state.clients.find((x) => x.id === cid);
+  if (!c) return;
+  document.getElementById("client_name").value = c.name || "";
+  document.getElementById("client_email").value = c.email || "";
+  document.getElementById("client_phone").value = c.phone || "";
+  document.getElementById("client_address").value = c.address || "";
+  showToast(`Client « ${c.name} » chargé.`);
+}
+
+async function saveCurrentClient() {
+  const name = document.getElementById("client_name").value.trim();
+  if (!name) {
+    showToast("Entrez un nom de client avant de sauvegarder.");
+    return;
+  }
+  const select = document.getElementById("saved_client_select");
+  const existing = state.clients.find((c) => c.id === select.value || c.name.toLowerCase() === name.toLowerCase());
+  const client = {
+    id: existing ? existing.id : undefined,
+    name,
+    email: document.getElementById("client_email").value.trim(),
+    phone: document.getElementById("client_phone").value.trim(),
+    address: document.getElementById("client_address").value.trim(),
+  };
+  state.clients = await window.pywebview.api.save_client_entry(client);
+  const saved = state.clients.find((c) => c.name === name);
+  renderClientsSelect(saved ? saved.id : null);
+  showToast(`Client « ${name} » enregistré !`);
+}
+
+async function deleteSelectedClient() {
+  const cid = document.getElementById("saved_client_select").value;
+  if (!cid) {
+    showToast("Sélectionnez un client à supprimer.");
+    return;
+  }
+  if (!confirm("Supprimer ce client du carnet ?")) return;
+  state.clients = await window.pywebview.api.delete_client_entry(cid);
+  renderClientsSelect("");
+  showToast("Client supprimé du carnet.");
+}
+
+/* --- VÉRIFICATION DE MISE À JOUR --- */
+async function checkUpdates() {
+  try {
+    const upd = await window.pywebview.api.check_for_updates();
+    if (upd && upd.available) {
+      const btn = document.getElementById("btnUpdateAvailable");
+      btn.textContent = `Mise à jour v${upd.latest_version} disponible`;
+      btn.style.display = "inline-block";
+      btn.onclick = () => window.pywebview.api.open_url(upd.url);
+    }
+  } catch (e) {
+    // Hors-ligne : ignorer silencieusement
+  }
+}
+
 async function initApp() {
   const boot = await window.pywebview.api.bootstrap();
   state.presets = boot.presets;
   state.config = boot.config;
   state.profiles = boot.profiles || [];
   state.stock = boot.stock || [];
+  state.clients = boot.clients || [];
+  state.catalog = boot.catalog || [];
+
+  if (boot.app_version) {
+    document.getElementById("appVersionBadge").textContent = `v${boot.app_version}`;
+  }
 
   populateMaterialPresets();
   populateStockMaterialSelect();
   renderProfilesSelect();
   renderStockSpoolSelect();
   renderStock();
+  renderClientsSelect();
+  renderCatalog();
   loadCompanyFields(boot.config);
   document.getElementById("quote_number").value = boot.next_quote_number;
   document.getElementById("quote_date").value = new Date().toLocaleDateString("fr-FR");
@@ -608,6 +934,7 @@ async function initApp() {
   renderQuoteItems();
   await renderHistory();
   await runCalculation();
+  checkUpdates();
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -632,10 +959,48 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   document.getElementById("btnSaveProfile").addEventListener("click", saveCurrentProfile);
   document.getElementById("btnDeleteProfile").addEventListener("click", deleteCurrentProfile);
+  document.getElementById("btnImportSlicer").addEventListener("click", importSlicerFile);
   document.getElementById("stock_spool_select").addEventListener("change", onStockSpoolSelected);
   document.getElementById("btnDeductFromStock").addEventListener("click", deductUsedFromStock);
   document.getElementById("btnSaveStock").addEventListener("click", saveStockForm);
   document.getElementById("btnCancelStockEdit").addEventListener("click", resetStockForm);
+  document.getElementById("btnSaveToCatalog").addEventListener("click", saveCurrentToCatalog);
+  document.getElementById("saved_client_select").addEventListener("change", onClientSelected);
+  document.getElementById("btnSaveClient").addEventListener("click", saveCurrentClient);
+  document.getElementById("btnDeleteClient").addEventListener("click", deleteSelectedClient);
+
+  document.getElementById("ams_enabled").addEventListener("change", (e) => {
+    const show = e.target.checked;
+    document.getElementById("amsContainer").style.display = show ? "block" : "none";
+    if (show && state.amsRows.length === 0) {
+      state.amsRows.push({ spool_id: state.stock[0]?.id || "", grams: 50 });
+      renderAmsRows();
+    }
+    syncAmsToInputs();
+  });
+
+  document.getElementById("btnAddAmsRow").addEventListener("click", () => {
+    state.amsRows.push({ spool_id: state.stock[0]?.id || "", grams: 20 });
+    renderAmsRows();
+    syncAmsToInputs();
+  });
+
+  document.getElementById("btnPickLogo").addEventListener("click", async () => {
+    const res = await window.pywebview.api.pick_logo_file();
+    if (res.cancelled) return;
+    if (res.ok) {
+      document.getElementById("comp_logo_status").textContent = "Logo configuré ✓";
+      showToast("Logo enregistré !");
+    } else {
+      showToast(`Erreur logo : ${res.error}`);
+    }
+  });
+
+  document.getElementById("btnClearLogo").addEventListener("click", async () => {
+    await window.pywebview.api.clear_company_logo();
+    document.getElementById("comp_logo_status").textContent = "Aucun logo";
+    showToast("Logo retiré.");
+  });
 
   document.getElementById("quote_discount").addEventListener("input", updateQuoteTotals);
 

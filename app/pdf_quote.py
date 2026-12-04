@@ -64,7 +64,10 @@ def generate_quote_pdf(quote_data: dict[str, Any], output_path: Path) -> Path:
     client = quote_data.get("client", {})
     items = quote_data.get("items", [])
 
-    quote_number = quote_data.get("quote_number") or "DEV-2026-001"
+    doc_type = str(quote_data.get("doc_type") or "DEVIS").upper()
+    is_invoice = doc_type == "FACTURE"
+
+    quote_number = quote_data.get("quote_number") or ("FAC-2026-001" if is_invoice else "DEV-2026-001")
     issue_date_str = quote_data.get("issue_date") or datetime.now().strftime("%d/%m/%Y")
     validity_days = int(company.get("validity_days", 30) or 30)
     valid_until_str = quote_data.get("valid_until") or (
@@ -77,10 +80,19 @@ def generate_quote_pdf(quote_data: dict[str, Any], output_path: Path) -> Path:
     pdf.set_fill_color(232, 108, 44)
     pdf.rect(0, 34, 210, 1.5, style="F")
 
-    pdf.set_xy(14, 9)
+    title_x = 14
+    logo_path_str = str(company.get("logo_path") or "").strip()
+    if logo_path_str and Path(logo_path_str).exists():
+        try:
+            pdf.image(logo_path_str, x=14, y=5.5, h=22)
+            title_x = 42
+        except Exception:
+            title_x = 14
+
+    pdf.set_xy(title_x, 9)
     pdf.set_font(ff, "B", 20)
     pdf.set_text_color(255, 255, 255)
-    pdf.cell(95, 10, "DEVIS")
+    pdf.cell(75, 10, doc_type)
 
     pdf.set_xy(110, 8)
     pdf.set_font(ff, "B", 11)
@@ -92,7 +104,12 @@ def generate_quote_pdf(quote_data: dict[str, Any], output_path: Path) -> Path:
     pdf.set_text_color(210, 210, 215)
     pdf.cell(86, 5, f"Date d'émission : {issue_date_str}", align="R")
     pdf.set_xy(110, 20.5)
-    pdf.cell(86, 5, f"Valable jusqu'au : {valid_until_str}", align="R")
+    if is_invoice:
+        ref_quote = quote_data.get("source_quote_number") or ""
+        sub_line = f"Réf. devis : {ref_quote}" if ref_quote else "Facture acquittée / à régler"
+        pdf.cell(86, 5, sub_line, align="R")
+    else:
+        pdf.cell(86, 5, f"Valable jusqu'au : {valid_until_str}", align="R")
 
     # Blocs Émetteur & Client
     y_blocks = 43
@@ -298,17 +315,18 @@ def generate_quote_pdf(quote_data: dict[str, Any], output_path: Path) -> Path:
         pdf.set_font(ff, "", 8.5)
         pdf.multi_cell(182, 4.5, notes)
 
-    # Zone signature client
-    y_sig = max(pdf.get_y() + 8, 245)
-    if y_sig > 260:
-        pdf.add_page()
-        y_sig = 25
-    pdf.set_draw_color(200, 200, 205)
-    pdf.rect(120, y_sig, 76, 22)
-    pdf.set_xy(123, y_sig + 2)
-    pdf.set_font(ff, "B", 8.5)
-    pdf.set_text_color(60, 60, 68)
-    pdf.cell(70, 4.5, "Bon pour accord (Date et signature) :")
+    # Zone signature client (uniquement pour un devis)
+    if not is_invoice:
+        y_sig = max(pdf.get_y() + 8, 245)
+        if y_sig > 260:
+            pdf.add_page()
+            y_sig = 25
+        pdf.set_draw_color(200, 200, 205)
+        pdf.rect(120, y_sig, 76, 22)
+        pdf.set_xy(123, y_sig + 2)
+        pdf.set_font(ff, "B", 8.5)
+        pdf.set_text_color(60, 60, 68)
+        pdf.cell(70, 4.5, "Bon pour accord (Date et signature) :")
 
     pdf.output(str(output_path))
     return output_path

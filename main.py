@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
+import urllib.request
+import webbrowser
 from dataclasses import asdict
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import webview
 
+from app import APP_VERSION, GITHUB_REPO
 from app.calculator import (
     MATERIAL_PRESETS,
     PrintInputs,
@@ -18,22 +23,32 @@ from app.calculator import (
     example_inputs,
 )
 from app.pdf_quote import generate_quote_pdf
+from app.slicer_parser import parse_slicer_file
 from app.storage import (
     EXPORT_DIR,
     append_quote_history,
     deduct_stock,
+    delete_catalog_item,
+    delete_client,
     delete_profile,
     delete_quote_history,
     delete_stock_item,
     ensure_dirs,
+    load_catalog,
+    load_clients,
     load_config,
     load_profiles,
     load_quotes_history,
     load_stock,
+    next_invoice_number,
     next_quote_number,
+    save_catalog_item,
+    save_client,
+    save_company_logo,
     save_config,
     save_profile,
     save_stock_item,
+    update_quote_status,
 )
 
 
@@ -47,10 +62,13 @@ class DesktopAPI:
     def bootstrap(self) -> dict[str, Any]:
         ensure_dirs()
         return {
+            "app_version": APP_VERSION,
             "presets": MATERIAL_PRESETS,
             "config": load_config(),
             "profiles": load_profiles(),
             "stock": load_stock(),
+            "clients": load_clients(),
+            "catalog": load_catalog(),
             "next_quote_number": next_quote_number(increment=False),
         }
 
@@ -65,6 +83,9 @@ class DesktopAPI:
 
     def save_company(self, company_data: dict[str, Any]) -> dict[str, Any]:
         cfg = load_config()
+        existing_logo = (cfg.get("company") or {}).get("logo_path", "")
+        if "logo_path" not in company_data:
+            company_data["logo_path"] = existing_logo
         cfg["company"] = company_data
         save_config(cfg)
         return {"ok": True}
@@ -100,6 +121,114 @@ class DesktopAPI:
 
     def deduct_stock_item(self, item_id: str, amount: float) -> list[dict[str, Any]]:
         return deduct_stock(item_id, amount)
+
+    def pick_slicer_file(self) -> dict[str, Any]:
+        if not webview.windows:
+            return {"ok": False, "error": "Fenêtre non disponible"}
+        paths = webview.windows[0].create_file_dialog(
+            webview.OPEN_DIALOG,
+            file_types=("Fichiers Slicer (*.gcode;*.3mf)", "Tous les fichiers (*.*)"),
+        )
+        if not paths:
+            return {"ok": False, "cancelled": True}
+        return self.parse_slicer_path(paths[0])
+
+    def parse_slicer_path(self, path_str: str) -> dict[str, Any]:
+        try:
+            data = parse_slicer_file(path_str)
+            return {"ok": True, "data": data}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def pick_logo_file(self) -> dict[str, Any]:
+        if not webview.windows:
+            return {"ok": False, "error": "Fenêtre non disponible"}
+        paths = webview.windows[0].create_file_dialog(
+            webview.OPEN_DIALOG,
+            file_types=("Images (*.png;*.jpg;*.jpeg)",),
+        )
+        if not paths:
+            return {"ok": False, "cancelled": True}
+        try:
+            dest = save_company_logo(paths[0])
+            return {"ok": True, "logo_path": dest}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def clear_company_logo(self) -> dict[str, Any]:
+        cfg = load_config()
+        cfg["company"]["logo_path"] = ""
+        save_config(cfg)
+        return {"ok": True}
+
+    def get_clients(self) -> list[dict[str, Any]]:
+        return load_clients()
+
+    def save_client_entry(self, client: dict[str, Any]) -> list[dict[str, Any]]:
+        return save_client(client)
+
+    def delete_client_entry(self, client_id: str) -> list[dict[str, Any]]:
+        return delete_client(client_id)
+
+    def get_catalog(self) -> list[dict[str, Any]]:
+        return load_catalog()
+
+    def save_catalog_entry(self, item: dict[str, Any]) -> list[dict[str, Any]]:
+        return save_catalog_item(item)
+
+    def delete_catalog_entry(self, item_id: str) -> list[dict[str, Any]]:
+        return delete_catalog_item(item_id)
+
+    def set_quote_status(self, entry_id: str, status: str) -> list[dict[str, Any]]:
+        return update_quote_status(entry_id, status)
+
+    def convert_quote_to_invoice(self, entry_id: str) -> dict[str, Any]:
+        try:
+            history = load_quotes_history()
+            entry = next((h for h in history if h.get("id") == entry_id), None)
+            if not entry:
+                return {"ok": False, "error": "Devis introuvable dans l'historique."}
+            payload = entry.get("quote_payload")
+            if not payload:
+                return {"ok": False, "error": "Ce devis ancien ne contient pas les lignes détaillées."}
+
+            cfg = load_config()
+            inv_num = next_invoice_number(increment=True)
+            client_name = (payload.get("client") or {}).get("name") or entry.get("client_name") or "Client"
+            filename = f"{_safe_filename(inv_num)}_{_safe_filename(client_name)}.pdf"
+            output_path = EXPORT_DIR / filename
+
+            invoice_data = dict(payload)
+            invoice_data["doc_type"] = "FACTURE"
+            invoice_data["source_quote_number"] = payload.get("quote_number") or entry.get("quote_number")
+            invoice_data["quote_number"] = inv_num
+            invoice_data["issue_date"] = datetime.now().strftime("%d/%m/%Y")
+            invoice_data["company"] = cfg.get("company", {})
+
+            generate_quote_pdf(invoice_data, output_path)
+            update_quote_status(entry_id, "Accepté")
+            os.startfile(str(output_path))
+            return {"ok": True, "filename": filename, "path": str(output_path)}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def check_for_updates(self) -> dict[str, Any]:
+        try:
+            url = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+            req = urllib.request.Request(url, headers={"User-Agent": "3D-Devis-Updater"})
+            with urllib.request.urlopen(req, timeout=3) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            tag = str(data.get("tag_name") or "").lstrip("v")
+            html_url = str(data.get("html_url") or f"https://github.com/{GITHUB_REPO}/releases")
+            if tag and tuple(int(x) for x in tag.split(".")[:3]) > tuple(int(x) for x in APP_VERSION.split(".")[:3]):
+                return {"available": True, "latest_version": tag, "url": html_url}
+            return {"available": False, "latest_version": tag or APP_VERSION, "url": html_url}
+        except Exception:
+            return {"available": False}
+
+    def open_url(self, url: str) -> bool:
+        webbrowser.open(url)
+        return True
 
     def open_path(self, path_str: str) -> bool:
         path = Path(path_str)
@@ -158,7 +287,9 @@ class DesktopAPI:
                     "client_name": client_name,
                     "issue_date": quote_data["issue_date"],
                     "total_ttc": total_ttc,
+                    "status": "En attente",
                     "pdf_path": str(output_path),
+                    "quote_payload": quote_data,
                 }
             )
 

@@ -11,16 +11,19 @@
     <div class="brand">
       <div class="brand-badge">3D</div>
       <h1>3D <span>Devis</span></h1>
+      <span class="version-pill" id="appVersionBadge">v1.1.0</span>
+      <button class="update-btn" id="btnUpdateAvailable"></button>
     </div>
     <nav class="tabs">
       <button class="tab-btn active" data-tab="calc">Calculateur</button>
+      <button class="tab-btn" data-tab="catalog">Catalogue</button>
       <button class="tab-btn" data-tab="quote">
         Devis &amp; Client <span class="badge-count" id="quoteCountBadge">0</span>
       </button>
       <button class="tab-btn" data-tab="stock">
         Stock Filament <span class="badge-count" id="stockAlertBadge" style="display:none; background:var(--danger);">0</span>
       </button>
-      <button class="tab-btn" data-tab="settings">Mon Entreprise &amp; Historique</button>
+      <button class="tab-btn" data-tab="settings">Entreprise &amp; Historique</button>
     </nav>
   </header>
 
@@ -33,6 +36,7 @@
         <input type="text" id="new_profile_name" placeholder="Nom du profil (ex: Bambu P1S)" />
         <button class="btn btn-secondary btn-sm" id="btnSaveProfile">Enregistrer profil</button>
         <button class="btn btn-danger" id="btnDeleteProfile" title="Supprimer le profil sélectionné">Supprimer</button>
+        <button class="btn btn-primary btn-sm" id="btnImportSlicer" title="Importer poids & durée depuis un .gcode ou .3mf">Importer .gcode / .3mf</button>
       </div>
 
       <div class="calc-layout">
@@ -87,6 +91,16 @@
               <div class="field">
                 <label>Coût matière</label>
                 <div class="stat-box" id="box_material_cost">0,00 €</div>
+              </div>
+            </div>
+            <div style="margin-top:8px;">
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer; color:var(--text);">
+                <input type="checkbox" id="ams_enabled" style="width:auto;" />
+                Mode multi-couleurs (AMS / MMU)
+              </label>
+              <div id="amsContainer" class="ams-box" style="display:none;">
+                <div id="amsRows"></div>
+                <button class="btn btn-secondary btn-sm" id="btnAddAmsRow" type="button">+ Ajouter une couleur</button>
               </div>
             </div>
           </div>
@@ -264,6 +278,12 @@
                 <option value="0.90">Prix psychologique (,90 €)</option>
               </select>
             </div>
+            <div class="field" style="margin-top:8px;">
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer; color:var(--text);">
+                <input type="checkbox" id="tier_discount_enabled" style="width:auto;" />
+                Tarif dégressif auto (10+ : -10%, 50+ : -20%)
+              </label>
+            </div>
           </div>
         </div>
 
@@ -303,10 +323,22 @@
 
           <div class="card" style="display:flex; flex-direction:column; gap:10px;">
             <button class="btn btn-primary" id="btnAddToQuote">+ Ajouter ce projet au devis</button>
+            <button class="btn btn-secondary" id="btnSaveToCatalog">Sauvegarder dans le catalogue</button>
             <button class="btn btn-secondary" id="btnDeductFromStock" style="display:none;">Déduire la matière du stock</button>
             <button class="btn btn-secondary" id="btnLoadExample">Charger l'exemple (Manège BTS)</button>
           </div>
         </aside>
+      </div>
+    </section>
+
+    <!-- ONGLET : CATALOGUE DE PIÈCES -->
+    <section id="tab-catalog" class="tab-panel">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+          <div class="card-title" style="margin:0;">Catalogue des pièces &amp; modèles récurrents</div>
+          <span style="font-size:12px; color:var(--muted);">Sauvegardez une pièce depuis le Calculateur pour la réutiliser en 1 clic.</span>
+        </div>
+        <div id="catalogContainer"></div>
       </div>
     </section>
 
@@ -343,6 +375,16 @@
         <div style="display:flex; flex-direction:column; gap:14px;">
           <div class="card">
             <div class="card-title">Informations devis &amp; client</div>
+            <div class="field">
+              <label for="saved_client_select">Carnet de clients (rapide)</label>
+              <div style="display:flex; gap:6px;">
+                <select id="saved_client_select" style="flex:1;">
+                  <option value="">— Nouveau client —</option>
+                </select>
+                <button class="btn btn-secondary btn-sm" id="btnSaveClient" title="Enregistrer ce client dans le carnet">Sauver client</button>
+                <button class="btn btn-danger" id="btnDeleteClient" title="Supprimer le client sélectionné">✕</button>
+              </div>
+            </div>
             <div class="field-row">
               <div class="field">
                 <label for="quote_number">Numéro de devis</label>
@@ -522,6 +564,14 @@
           <div class="field">
             <label for="comp_payment_terms">Conditions de paiement</label>
             <textarea id="comp_payment_terms" rows="2"></textarea>
+          </div>
+          <div class="field">
+            <label>Logo de l'entreprise (affiché sur les PDF)</label>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <button class="btn btn-secondary btn-sm" id="btnPickLogo">Choisir un logo (.png / .jpg)</button>
+              <button class="btn btn-danger" id="btnClearLogo" title="Retirer le logo">✕</button>
+              <span id="comp_logo_status" style="font-size:12px; color:var(--muted);">Aucun logo</span>
+            </div>
           </div>
           <button class="btn btn-primary" id="btnSaveCompany" style="margin-top:8px;">Enregistrer mes informations</button>
         </div>
