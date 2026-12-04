@@ -70,3 +70,36 @@ def test_pywebview_file_filters_valid():
     assert parse_file_type("Modeles 3D (*.3mf;*.stl;*.gcode)") == ("Modeles 3D", "*.3mf;*.stl;*.gcode")
     assert parse_file_type("Tous les fichiers (*.*)") == ("Tous les fichiers", "*.*")
     assert parse_file_type("Images (*.png;*.jpg;*.jpeg)") == ("Images", "*.png;*.jpg;*.jpeg")
+
+
+def test_stl_volume_and_estimation(tmp_path: Path):
+    import struct
+    from main import DesktopAPI
+
+    # Cube fermé de 20x20x20 mm = 8000 mm³ = 8.0 cm³ (12 triangles)
+    p = [
+        (0, 0, 0), (20, 0, 0), (20, 20, 0), (0, 20, 0),
+        (0, 0, 20), (20, 0, 20), (20, 20, 20), (0, 20, 20),
+    ]
+    faces = [
+        (0, 2, 1), (0, 3, 2),
+        (4, 5, 6), (4, 6, 7),
+        (0, 1, 5), (0, 5, 4),
+        (2, 3, 7), (2, 7, 6),
+        (0, 4, 7), (0, 7, 3),
+        (1, 2, 6), (1, 6, 5),
+    ]
+    buf = bytearray(b"cube".ljust(80, b"\0") + struct.pack("<I", len(faces)))
+    for a, b, c in faces:
+        buf.extend(struct.pack("<12fH", 0, 0, 0, *p[a], *p[b], *p[c], 0))
+
+    stl_file = tmp_path / "cube_20mm.stl"
+    stl_file.write_bytes(bytes(buf))
+
+    res = DesktopAPI().parse_slicer_path(str(stl_file))
+    assert res["ok"] is True
+    assert res["mesh"]["volume_cm3"] == 8.0
+    assert res["data"]["estimated"] is True
+    assert res["data"]["weight_g"] == 4.0
+    assert res["data"]["print_hours"] == 0
+    assert res["data"]["print_minutes"] == 20

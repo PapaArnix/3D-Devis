@@ -670,14 +670,16 @@ async function importSlicerFile() {
     document.getElementById("viewer3dCard").style.display = "block";
     viewer3d.setMesh(res.mesh.triangles);
     const dims = res.mesh.dimensions;
+    const vol = res.mesh.volume_cm3 ? ` • ${res.mesh.volume_cm3} cm³` : "";
     document.getElementById("viewer3dDims").textContent = dims
-      ? `Dimensions : ${dims.x} × ${dims.y} × ${dims.z} mm`
+      ? `${dims.x} × ${dims.y} × ${dims.z} mm${vol}`
       : "Modèle 3D chargé";
     state.currentThumbnail = viewer3d.captureThumbnail();
   }
 
   await runCalculation();
-  showToast(`Fichier importé (${d.weight_g ?? "?"} g, ${d.print_hours ?? 0}h${d.print_minutes ?? 0}m) !`);
+  const prefix = d.estimated ? "Estimation 3D" : "Fichier slicé importé";
+  showToast(`${prefix} : ${d.weight_g ?? "?"} g • ${d.print_hours ?? 0}h${String(d.print_minutes ?? 0).padStart(2, "0")}`);
 }
 
 /* --- MULTI-COULEURS / AMS --- */

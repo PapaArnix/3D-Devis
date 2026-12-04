@@ -161,20 +161,35 @@ def parse_slicer_file(file_path: str | Path) -> dict[str, Any]:
 import struct
 
 
-def _parse_stl_triangles(raw: bytes, max_tris: int = 18000) -> list[list[float]]:
-    """Parse un fichier STL binaire ou ASCII et retourne une liste de triangles [x1,y1,z1, x2,y2,z2, x3,y3,z3]."""
+def _signed_tri_volume(
+    x1: float, y1: float, z1: float,
+    x2: float, y2: float, z2: float,
+    x3: float, y3: float, z3: float,
+) -> float:
+    return (
+        x1 * (y2 * z3 - y3 * z2)
+        + x2 * (y3 * z1 - y1 * z3)
+        + x3 * (y1 * z2 - y2 * z1)
+    ) / 6.0
+
+
+def _parse_stl_triangles(raw: bytes, max_tris: int = 18000) -> tuple[list[list[float]], float]:
+    """Parse un fichier STL (binaire ou ASCII) et retourne (triangles_decimes, volume_cm3)."""
     tris: list[list[float]] = []
+    vol_mm3 = 0.0
     if len(raw) >= 84:
         tri_count = struct.unpack("<I", raw[80:84])[0]
         expected_size = 84 + tri_count * 50
         if expected_size == len(raw) and tri_count > 0:
             step = max(1, tri_count // max_tris)
-            for i in range(0, tri_count, step):
+            for i in range(tri_count):
                 offset = 84 + i * 50
                 vals = struct.unpack("<12f", raw[offset : offset + 48])
-                # vals[3:12] = v1(3), v2(3), v3(3)
-                tris.append(list(vals[3:12]))
-            return tris
+                v = vals[3:12]
+                vol_mm3 += _signed_tri_volume(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8])
+                if i % step == 0:
+                    tris.append(list(v))
+            return tris, round(abs(vol_mm3) / 1000.0, 2)
 
     # Fallback ASCII STL
     text = raw.decode("utf-8", errors="ignore")
@@ -184,18 +199,26 @@ def _parse_stl_triangles(raw: bytes, max_tris: int = 18000) -> list[list[float]]
     )
     total = len(verts) // 3
     step = max(1, total // max_tris)
-    for i in range(0, total, step):
+    for i in range(total):
         v1 = verts[i * 3]
         v2 = verts[i * 3 + 1]
         v3 = verts[i * 3 + 2]
-        tris.append([float(v1[0]), float(v1[1]), float(v1[2]), float(v2[0]), float(v2[1]), float(v2[2]), float(v3[0]), float(v3[1]), float(v3[2])])
-    return tris
+        t = [
+            float(v1[0]), float(v1[1]), float(v1[2]),
+            float(v2[0]), float(v2[1]), float(v2[2]),
+            float(v3[0]), float(v3[1]), float(v3[2]),
+        ]
+        vol_mm3 += _signed_tri_volume(t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7], t[8])
+        if i % step == 0:
+            tris.append(t)
+    return tris, round(abs(vol_mm3) / 1000.0, 2)
 
 
-def _parse_3mf_triangles(zf: zipfile.ZipFile, max_tris: int = 18000) -> list[list[float]]:
-    """Extrait les triangles depuis les fichiers .model d'une archive .3mf."""
+def _parse_3mf_triangles(zf: zipfile.ZipFile, max_tris: int = 18000) -> tuple[list[list[float]], float]:
+    """Extrait les triangles et le volume (cm³) depuis les fichiers .model d'une archive .3mf."""
     model_files = [n for n in zf.namelist() if n.lower().endswith(".model")]
     all_tris: list[list[float]] = []
+    vol_mm3 = 0.0
     for mf in model_files:
         try:
             root = ET.fromstring(zf.read(mf))
@@ -217,35 +240,37 @@ def _parse_3mf_triangles(zf: zipfile.ZipFile, max_tris: int = 18000) -> list[lis
                 elif tag_l.endswith("triangles") and vertices:
                     tri_elems = list(child)
                     step = max(1, len(tri_elems) // max_tris)
-                    for idx in range(0, len(tri_elems), step):
-                        t = tri_elems[idx]
+                    for idx, t in enumerate(tri_elems):
                         i1 = int(t.attrib.get("v1", 0))
                         i2 = int(t.attrib.get("v2", 0))
                         i3 = int(t.attrib.get("v3", 0))
                         if i1 < len(vertices) and i2 < len(vertices) and i3 < len(vertices):
                             v1, v2, v3 = vertices[i1], vertices[i2], vertices[i3]
-                            all_tris.append([v1[0], v1[1], v1[2], v2[0], v2[1], v2[2], v3[0], v3[1], v3[2]])
-    return all_tris
+                            vol_mm3 += _signed_tri_volume(v1[0], v1[1], v1[2], v2[0], v2[1], v2[2], v3[0], v3[1], v3[2])
+                            if idx % step == 0:
+                                all_tris.append([v1[0], v1[1], v1[2], v2[0], v2[1], v2[2], v3[0], v3[1], v3[2]])
+    return all_tris, round(abs(vol_mm3) / 1000.0, 2)
 
 
 def extract_mesh_preview(file_path: str | Path) -> dict[str, Any]:
-    """Retourne les triangles décimés et les dimensions (mm) pour l'aperçu 3D (.stl / .3mf)."""
+    """Retourne les triangles décimés, les dimensions (mm) et le volume (cm³) pour .stl / .3mf."""
     path = Path(file_path)
     if not path.exists():
         raise FileNotFoundError(f"Fichier introuvable : {path}")
     suffix = path.suffix.lower()
     tris: list[list[float]] = []
+    volume_cm3 = 0.0
 
     if suffix == ".stl":
-        tris = _parse_stl_triangles(path.read_bytes())
+        tris, volume_cm3 = _parse_stl_triangles(path.read_bytes())
     elif suffix == ".3mf":
         with zipfile.ZipFile(path, "r") as zf:
-            tris = _parse_3mf_triangles(zf)
+            tris, volume_cm3 = _parse_3mf_triangles(zf)
     else:
-        return {"has_mesh": False, "triangles": [], "dimensions": None}
+        return {"has_mesh": False, "triangles": [], "dimensions": None, "volume_cm3": 0.0}
 
     if not tris:
-        return {"has_mesh": False, "triangles": [], "dimensions": None}
+        return {"has_mesh": False, "triangles": [], "dimensions": None, "volume_cm3": 0.0}
 
     xs = [t[i] for t in tris for i in (0, 3, 6)]
     ys = [t[i] for t in tris for i in (1, 4, 7)]
@@ -259,4 +284,5 @@ def extract_mesh_preview(file_path: str | Path) -> dict[str, Any]:
         "has_mesh": True,
         "triangles": tris,
         "dimensions": dims,
+        "volume_cm3": volume_cm3,
     }

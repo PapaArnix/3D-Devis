@@ -140,12 +140,38 @@ class DesktopAPI:
         try:
             p = Path(path_str)
             suffix = p.suffix.lower()
-            data: dict[str, Any] = {"project_name": p.stem}
+            data: dict[str, Any] = {
+                "project_name": p.stem,
+                "weight_g": None,
+                "print_hours": None,
+                "print_minutes": None,
+                "material": None,
+                "estimated": False,
+            }
             if suffix in (".gcode", ".3mf"):
                 data = parse_slicer_file(p)
-            mesh = {"has_mesh": False, "triangles": [], "dimensions": None}
+                data.setdefault("estimated", False)
+            mesh = {"has_mesh": False, "triangles": [], "dimensions": None, "volume_cm3": 0.0}
             if suffix in (".stl", ".3mf"):
                 mesh = extract_mesh_preview(p)
+
+            # Si STL brut ou 3MF non slicé : estimation automatique depuis le volume 3D
+            vol_cm3 = float(mesh.get("volume_cm3") or 0.0)
+            if vol_cm3 > 0 and (data.get("weight_g") is None or data.get("print_hours") is None):
+                if data.get("weight_g") is None:
+                    data["weight_g"] = max(1.0, round(vol_cm3 * 0.50, 1))
+                if data.get("print_hours") is None:
+                    est_total_h = max(10.0 / 60.0, float(data["weight_g"]) / 12.0)
+                    h_int = int(est_total_h)
+                    m_int = int(round((est_total_h - h_int) * 60))
+                    if m_int == 60:
+                        h_int += 1
+                        m_int = 0
+                    data["print_hours"] = h_int
+                    data["print_minutes"] = m_int
+                data["estimated"] = True
+                data["volume_cm3"] = vol_cm3
+
             return {"ok": True, "data": data, "mesh": mesh}
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
