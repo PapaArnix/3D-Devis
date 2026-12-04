@@ -125,10 +125,13 @@ class DesktopAPI:
     def pick_slicer_file(self) -> dict[str, Any]:
         if not webview.windows:
             return {"ok": False, "error": "Fenêtre non disponible"}
-        paths = webview.windows[0].create_file_dialog(
-            webview.OPEN_DIALOG,
-            file_types=("Modèles 3D & Slicer (*.3mf;*.stl;*.gcode)", "Tous les fichiers (*.*)"),
-        )
+        try:
+            paths = webview.windows[0].create_file_dialog(
+                webview.FileDialog.OPEN,
+                file_types=("Modeles 3D (*.3mf;*.stl;*.gcode)", "Tous les fichiers (*.*)"),
+            )
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
         if not paths:
             return {"ok": False, "cancelled": True}
         return self.parse_slicer_path(paths[0])
@@ -150,10 +153,13 @@ class DesktopAPI:
     def pick_logo_file(self) -> dict[str, Any]:
         if not webview.windows:
             return {"ok": False, "error": "Fenêtre non disponible"}
-        paths = webview.windows[0].create_file_dialog(
-            webview.OPEN_DIALOG,
-            file_types=("Images (*.png;*.jpg;*.jpeg)",),
-        )
+        try:
+            paths = webview.windows[0].create_file_dialog(
+                webview.FileDialog.OPEN,
+                file_types=("Images (*.png;*.jpg;*.jpeg)",),
+            )
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
         if not paths:
             return {"ok": False, "cancelled": True}
         try:

@@ -62,3 +62,11 @@ def test_quote_pdf_with_item_thumbnail(tmp_path: Path):
 def test_app_icons_exist():
     assert Path("app/ui/icon.png").exists()
     assert Path("app/ui/icon.ico").exists()
+
+
+def test_pywebview_file_filters_valid():
+    from webview.util import parse_file_type
+
+    assert parse_file_type("Modeles 3D (*.3mf;*.stl;*.gcode)") == ("Modeles 3D", "*.3mf;*.stl;*.gcode")
+    assert parse_file_type("Tous les fichiers (*.*)") == ("Tous les fichiers", "*.*")
+    assert parse_file_type("Images (*.png;*.jpg;*.jpeg)") == ("Images", "*.png;*.jpg;*.jpeg")
