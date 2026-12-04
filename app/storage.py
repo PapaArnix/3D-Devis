@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 import uuid
@@ -12,8 +13,14 @@ from typing import Any
 
 
 def _app_base_dir() -> Path:
-    """Dossier de stockage persistant (à côté de l'exe si compilé, sinon racine du projet)."""
+    """Dossier unique de stockage (Documents\\3D Devis si installé/compilé, sinon racine du projet)."""
     if getattr(sys, "frozen", False):
+        docs = Path.home() / "Documents"
+        if docs.exists():
+            return docs / "3D Devis"
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        if local_app_data:
+            return Path(local_app_data) / "3D Devis"
         return Path(sys.executable).resolve().parent
     return Path(__file__).resolve().parent.parent
 
