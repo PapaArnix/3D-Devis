@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Devis — Calculateur &amp; Devis Impression 3D</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">3D</div>
+      <h1>3D <span>Devis</span></h1>
+    </div>
+    <nav class="tabs">
+      <button class="tab-btn active" data-tab="calc">Calculateur</button>
+      <button class="tab-btn" data-tab="quote">
+        Devis &amp; Client <span class="badge-count" id="quoteCountBadge">0</span>
+      </button>
+      <button class="tab-btn" data-tab="stock">
+        Stock Filament <span class="badge-count" id="stockAlertBadge" style="display:none; background:var(--danger);">0</span>
+      </button>
+      <button class="tab-btn" data-tab="settings">Mon Entreprise &amp; Historique</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <!-- ONGLET 1 : CALCULATEUR -->
+    <section id="tab-calc" class="tab-panel active">
+      <div class="profile-bar">
+        <span class="profile-bar-label">Profil Machine :</span>
+        <select id="machine_profile_select"></select>
+        <input type="text" id="new_profile_name" placeholder="Nom du profil (ex: Bambu P1S)" />
+        <button class="btn btn-secondary btn-sm" id="btnSaveProfile">Enregistrer profil</button>
+        <button class="btn btn-danger" id="btnDeleteProfile" title="Supprimer le profil sélectionné">Supprimer</button>
+      </div>
+
+      <div class="calc-layout">
+        <div class="cards-grid">
+          <!-- 1. PROJET -->
+          <div class="card">
+            <div class="card-title">1. Projet</div>
+            <div class="field">
+              <label for="project_name">Nom du projet</label>
+              <input type="text" id="project_name" value="Nouveau projet 3D" />
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="quantity">Nombre de pièces</label>
+                <input type="number" id="quantity" min="1" step="1" value="1" />
+              </div>
+              <div class="field">
+                <label for="technology">Technologie</label>
+                <select id="technology">
+                  <option value="FDM">FDM / Filament</option>
+                  <option value="RESIN">Résine (SLA/MSLA)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. MATIÈRE -->
+          <div class="card">
+            <div class="card-title">2. Matière</div>
+            <div class="field">
+              <label for="stock_spool_select">Depuis mon stock (optionnel)</label>
+              <select id="stock_spool_select">
+                <option value="">— Saisie manuelle / Préréglage —</option>
+              </select>
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="material_name">Résine / filament</label>
+                <select id="material_name"></select>
+              </div>
+              <div class="field">
+                <label for="material_price">Prix matière €/kg ou €/L</label>
+                <input type="number" id="material_price" min="0" step="0.1" value="18" />
+              </div>
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="resin_density">Densité résine</label>
+                <input type="number" id="resin_density" min="0.1" step="0.01" value="1" />
+                <div class="hint">Résine : ~1,10 g/ml. Pour FDM en grammes, laissez 1.</div>
+              </div>
+              <div class="field">
+                <label>Coût matière</label>
+                <div class="stat-box" id="box_material_cost">0,00 €</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. CONSOMMATION MATIÈRE -->
+          <div class="card">
+            <div class="card-title">3. Consommation matière</div>
+            <div class="field-row">
+              <div class="field">
+                <label for="weight_used">Poids utilisé (g ou ml)</label>
+                <input type="number" id="weight_used" min="0" step="1" value="100" />
+                <div class="hint">Selon l'estimation de votre slicer.</div>
+              </div>
+              <div class="field">
+                <label for="waste_percent">Perte / gaspillage (%)</label>
+                <input type="number" id="waste_percent" min="0" step="0.5" value="5" />
+                <div class="hint">Supports, purge, fond de bac, résidus.</div>
+              </div>
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label>Poids total corrigé</label>
+                <div class="stat-box" id="box_corrected_weight">105,00 g</div>
+              </div>
+              <div class="field">
+                <label>Coût matière total</label>
+                <div class="stat-box" id="box_material_total">0,00 €</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4. ÉLECTRICITÉ -->
+          <div class="card">
+            <div class="card-title">4. Électricité</div>
+            <div class="field">
+              <label for="avg_power_w">Puissance moyenne (W)</label>
+              <input type="number" id="avg_power_w" min="0" step="5" value="180" />
+              <div class="hint">Résine : 60–150 W ; FDM : 80–250 W.</div>
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="print_hours">Heures</label>
+                <input type="number" id="print_hours" min="0" step="0.1" value="4" />
+              </div>
+              <div class="field">
+                <label for="print_minutes">Minutes</label>
+                <input type="number" id="print_minutes" min="0" step="1" value="0" />
+              </div>
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="kwh_price">Prix du kWh (€)</label>
+                <input type="number" id="kwh_price" min="0" step="0.01" value="0.21" />
+              </div>
+              <div class="field">
+                <label>Coût électricité</label>
+                <div class="stat-box" id="box_electricity_cost">0,00 €</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 5. AMORTISSEMENT MACHINE -->
+          <div class="card">
+            <div class="card-title">5. Amortissement machine</div>
+            <div class="field-row">
+              <div class="field">
+                <label for="machine_price">Prix d'achat machine (€)</label>
+                <input type="number" id="machine_price" min="0" step="10" value="680" />
+              </div>
+              <div class="field">
+                <label for="machine_lifetime_h">Durée d'utilisation (h)</label>
+                <input type="number" id="machine_lifetime_h" min="1" step="100" value="4000" />
+              </div>
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label>Coût amortissement</label>
+                <div class="stat-box" id="box_depreciation_cost">0,00 €</div>
+              </div>
+              <div class="field">
+                <label>Temps d'impression</label>
+                <div class="stat-box" id="box_print_time">4,00 h</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 6. MAINTENANCE & USURE -->
+          <div class="card">
+            <div class="card-title">6. Maintenance &amp; usure</div>
+            <div class="field-row">
+              <div class="field">
+                <label for="maintenance_per_h">Maintenance / heure (€/h)</label>
+                <input type="number" id="maintenance_per_h" min="0" step="0.01" value="0.15" />
+                <div class="hint">FEP, buse, écran, pièces d'usure, entretien.</div>
+              </div>
+              <div class="field">
+                <label>Coût maintenance</label>
+                <div class="stat-box" id="box_maintenance_cost">0,00 €</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 7. TEMPS DE TRAVAIL -->
+          <div class="card">
+            <div class="card-title">7. Temps de travail</div>
+            <div class="field">
+              <label for="prep_minutes">Préparation (min)</label>
+              <input type="number" id="prep_minutes" min="0" step="1" value="15" />
+              <div class="hint">Tranchage, supports, réglages.</div>
+            </div>
+            <div class="field">
+              <label for="post_minutes">Post-traitement (min)</label>
+              <input type="number" id="post_minutes" min="0" step="1" value="20" />
+              <div class="hint">Nettoyage, retrait supports, séchage.</div>
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="labor_rate_per_h">Taux horaire (€/h)</label>
+                <input type="number" id="labor_rate_per_h" min="0" step="0.5" value="15" />
+              </div>
+              <div class="field">
+                <label>Coût</label>
+                <div class="stat-box" id="box_labor_cost">0,00 €</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 8. AUTRES COÛTS -->
+          <div class="card">
+            <div class="card-title">8. Autres coûts</div>
+            <div class="field-row">
+              <div class="field">
+                <label for="packaging_cost">Emballage (€)</label>
+                <input type="number" id="packaging_cost" min="0" step="0.1" value="0" />
+              </div>
+              <div class="field">
+                <label for="fixed_fees">Frais fixes (€)</label>
+                <input type="number" id="fixed_fees" min="0" step="0.1" value="0" />
+              </div>
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="failure_risk_percent">Risque d'échec (%)</label>
+                <input type="number" id="failure_risk_percent" min="0" step="0.5" value="2" />
+                <div class="hint">Ex : 2 = ~2% de risque d'échec d'impression.</div>
+              </div>
+              <div class="field">
+                <label>Coût autres</label>
+                <div class="stat-box" id="box_other_cost">0,00 €</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 9. MARGE & TAXES -->
+          <div class="card">
+            <div class="card-title">9. Marge &amp; taxes</div>
+            <div class="field-row">
+              <div class="field">
+                <label for="margin_percent">Marge désirée (%)</label>
+                <input type="number" id="margin_percent" min="0" step="1" value="30" />
+              </div>
+              <div class="field">
+                <label for="vat_percent">TVA (%)</label>
+                <input type="number" id="vat_percent" min="0" step="0.5" value="0" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="rounding_mode">Arrondi prix TTC</label>
+              <select id="rounding_mode">
+                <option value="none">Pas d'arrondi</option>
+                <option value="0.10">Au 0,10 € supérieur</option>
+                <option value="0.50">Au 0,50 € supérieur</option>
+                <option value="1.00">À l'euro supérieur</option>
+                <option value="0.99">Prix psychologique (,99 €)</option>
+                <option value="0.90">Prix psychologique (,90 €)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- PANNEAU DROIT : RÉSUMÉ DU CALCUL -->
+        <aside class="summary-sticky">
+          <div class="summary-card">
+            <div class="summary-header">Résumé du calcul</div>
+            <div class="summary-body">
+              <div class="summary-section-label">Coût de revient (par pièce)</div>
+              <div class="summary-line"><span>Matière</span><span class="val" id="sum_material">0,00 €</span></div>
+              <div class="summary-line"><span>Électricité</span><span class="val" id="sum_electricity">0,00 €</span></div>
+              <div class="summary-line"><span>Amortissement machine</span><span class="val" id="sum_depreciation">0,00 €</span></div>
+              <div class="summary-line"><span>Maintenance &amp; usure</span><span class="val" id="sum_maintenance">0,00 €</span></div>
+              <div class="summary-line"><span>Main d'œuvre</span><span class="val" id="sum_labor">0,00 €</span></div>
+              <div class="summary-line"><span>Autres coûts</span><span class="val" id="sum_other">0,00 €</span></div>
+              <div class="summary-line"><span>Surcoût risque d'échec</span><span class="val" id="sum_failure">0,00 €</span></div>
+
+              <div class="summary-divider"></div>
+              <div class="summary-total-cost">
+                <span>TOTAL COÛT DE REVIENT</span>
+                <span id="sum_total_cost">0,00 €</span>
+              </div>
+              <div class="summary-divider"></div>
+
+              <div class="summary-line"><span>Marge</span><span class="val" id="sum_margin">0,00 €</span></div>
+              <div class="summary-line"><span>Prix avant taxes (HT)</span><span class="val" id="sum_ht">0,00 €</span></div>
+              <div class="summary-line"><span>TVA</span><span class="val" id="sum_vat">0,00 €</span></div>
+              <div class="summary-line"><span>Machine amortie dans</span><span class="val" id="sum_breakeven">—</span></div>
+
+              <div class="price-highlight">
+                <div class="caption">Prix conseillé TTC</div>
+                <div class="big-price" id="sum_ttc">0,00 €</div>
+                <div class="sub-price" id="sum_batch_info">par pièce</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" style="display:flex; flex-direction:column; gap:10px;">
+            <button class="btn btn-primary" id="btnAddToQuote">+ Ajouter ce projet au devis</button>
+            <button class="btn btn-secondary" id="btnDeductFromStock" style="display:none;">Déduire la matière du stock</button>
+            <button class="btn btn-secondary" id="btnLoadExample">Charger l'exemple (Manège BTS)</button>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ONGLET 2 : DEVIS & CLIENT -->
+    <section id="tab-quote" class="tab-panel">
+      <div class="two-col">
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+            <div class="card-title" style="margin:0;">Lignes du devis</div>
+            <button class="btn btn-secondary btn-sm" id="btnAddManualLine">+ Ligne manuelle</button>
+          </div>
+
+          <div id="quoteItemsContainer"></div>
+
+          <div class="summary-divider" style="margin:16px 0;"></div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="quote_discount">Remise globale (%)</label>
+              <input type="number" id="quote_discount" min="0" max="100" step="1" value="0" />
+            </div>
+            <div class="field">
+              <label for="quote_delay">Délai de fabrication / livraison</label>
+              <input type="text" id="quote_delay" value="5 à 7 jours ouvrés" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="quote_notes">Remarques / Détails complémentaires</label>
+            <textarea id="quote_notes" rows="3" placeholder="Ex : Tolérance dimensionnelle standard ±0.2 mm, couleur noir mat..."></textarea>
+          </div>
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:14px;">
+          <div class="card">
+            <div class="card-title">Informations devis &amp; client</div>
+            <div class="field-row">
+              <div class="field">
+                <label for="quote_number">Numéro de devis</label>
+                <input type="text" id="quote_number" />
+              </div>
+              <div class="field">
+                <label for="quote_date">Date d'émission</label>
+                <input type="text" id="quote_date" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="client_name">Nom du client / Société</label>
+              <input type="text" id="client_name" placeholder="Ex : Dupont SARL" />
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="client_email">Email client</label>
+                <input type="email" id="client_email" placeholder="client@exemple.fr" />
+              </div>
+              <div class="field">
+                <label for="client_phone">Téléphone client</label>
+                <input type="text" id="client_phone" placeholder="06 12 34 56 78" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="client_address">Adresse client</label>
+              <textarea id="client_address" rows="2" placeholder="Adresse postale complète"></textarea>
+            </div>
+          </div>
+
+          <div class="summary-card">
+            <div class="summary-header">Total du devis</div>
+            <div class="summary-body">
+              <div class="summary-line"><span>Sous-total HT</span><span class="val" id="q_subtotal_ht">0,00 €</span></div>
+              <div class="summary-line"><span>Remise</span><span class="val" id="q_discount_val">0,00 €</span></div>
+              <div class="summary-line"><span>Total HT</span><span class="val" id="q_total_ht">0,00 €</span></div>
+              <div class="summary-line"><span>Total TVA</span><span class="val" id="q_total_vat">0,00 €</span></div>
+              <div class="summary-divider"></div>
+              <div class="summary-total-cost" style="font-size:16px;">
+                <span>TOTAL TTC</span>
+                <span style="color:var(--accent);" id="q_total_ttc">0,00 €</span>
+              </div>
+              <div style="display:flex; flex-direction:column; gap:8px; margin-top:14px;">
+                <button class="btn btn-primary" id="btnGeneratePDF">Générer le devis PDF</button>
+                <button class="btn btn-secondary" id="btnOpenFolder">Ouvrir le dossier des devis</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ONGLET 3 : STOCK FILAMENT / RÉSINE -->
+    <section id="tab-stock" class="tab-panel">
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Bobines / Bouteilles</div>
+          <div class="kpi-value" id="kpi_stock_count">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Matière restante</div>
+          <div class="kpi-value" id="kpi_stock_weight">0 g</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Valeur estimée du stock</div>
+          <div class="kpi-value" style="color:var(--accent);" id="kpi_stock_value">0,00 €</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Alertes stock bas</div>
+          <div class="kpi-value" id="kpi_stock_alerts">0</div>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+            <div class="card-title" style="margin:0;">Inventaire des consommables</div>
+          </div>
+          <div id="stockTableContainer"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title" id="stockFormTitle">Ajouter une bobine / bouteille</div>
+          <input type="hidden" id="stock_edit_id" value="" />
+          <div class="field">
+            <label for="stock_name">Nom / Marque</label>
+            <input type="text" id="stock_name" placeholder="Ex : Bambu PLA Basic Noir" />
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="stock_tech">Technologie</label>
+              <select id="stock_tech">
+                <option value="FDM">FDM / Filament</option>
+                <option value="RESIN">Résine (SLA/MSLA)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="stock_material">Type de matière</label>
+              <select id="stock_material"></select>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="stock_color_name">Couleur</label>
+              <input type="text" id="stock_color_name" placeholder="Ex : Noir mat" value="Noir" />
+            </div>
+            <div class="field">
+              <label for="stock_color_hex">Pastille couleur</label>
+              <input type="color" id="stock_color_hex" value="#1f2937" style="height:38px; padding:3px;" />
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="stock_initial_g">Poids / Volume initial (g ou ml)</label>
+              <input type="number" id="stock_initial_g" min="1" step="10" value="1000" />
+            </div>
+            <div class="field">
+              <label for="stock_remaining_g">Quantité restante (g ou ml)</label>
+              <input type="number" id="stock_remaining_g" min="0" step="1" value="1000" />
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="stock_price">Prix (€/kg ou €/L)</label>
+              <input type="number" id="stock_price" min="0" step="0.5" value="20" />
+            </div>
+            <div class="field">
+              <label for="stock_alert_g">Seuil d'alerte (g ou ml)</label>
+              <input type="number" id="stock_alert_g" min="0" step="10" value="200" />
+            </div>
+          </div>
+          <div style="display:flex; gap:8px; margin-top:10px;">
+            <button class="btn btn-primary" id="btnSaveStock">Enregistrer dans le stock</button>
+            <button class="btn btn-secondary btn-sm" id="btnCancelStockEdit" style="display:none;">Annuler</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ONGLET 4 : MON ENTREPRISE & HISTORIQUE -->
+    <section id="tab-settings" class="tab-panel">
+      <div class="two-col">
+        <div class="card">
+          <div class="card-title">Profil de mon entreprise (affiché sur les devis)</div>
+          <div class="field">
+            <label for="comp_name">Nom / Raison sociale</label>
+            <input type="text" id="comp_name" />
+          </div>
+          <div class="field">
+            <label for="comp_address">Adresse</label>
+            <textarea id="comp_address" rows="2"></textarea>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="comp_phone">Téléphone</label>
+              <input type="text" id="comp_phone" />
+            </div>
+            <div class="field">
+              <label for="comp_email">Email</label>
+              <input type="email" id="comp_email" />
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="comp_siret">SIRET (optionnel)</label>
+              <input type="text" id="comp_siret" />
+            </div>
+            <div class="field">
+              <label for="comp_validity">Validité du devis (jours)</label>
+              <input type="number" id="comp_validity" min="1" step="1" value="30" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="comp_vat_mention">Mention TVA (si TVA = 0%)</label>
+            <input type="text" id="comp_vat_mention" />
+          </div>
+          <div class="field">
+            <label for="comp_payment_terms">Conditions de paiement</label>
+            <textarea id="comp_payment_terms" rows="2"></textarea>
+          </div>
+          <button class="btn btn-primary" id="btnSaveCompany" style="margin-top:8px;">Enregistrer mes informations</button>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Historique des devis générés</div>
+          <div id="historyContainer"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast"></div>
+  <script src="app.js"></script>
+</body>
+</html>

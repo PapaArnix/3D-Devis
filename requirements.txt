@@ -1,0 +1,4 @@
+pywebview>=6.0
+fpdf2>=2.8
+pytest>=8.0
+pyinstaller>=6.0
