@@ -14,6 +14,8 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=lowest
+CloseApplications=force
+RestartApplications=no
 
 [Languages]
 Name: "french"; MessagesFile: "compiler:Languages\French.isl"
@@ -30,3 +32,13 @@ Name: "{autodesktop}\3D Devis"; Filename: "{app}\3D_Devis.exe"; Tasks: desktopic
 
 [Run]
 Filename: "{app}\3D_Devis.exe"; Description: "{cm:LaunchProgram,3D Devis}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  Exec('taskkill.exe', '/F /IM 3D_Devis.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(400);
+  Result := '';
+end;
