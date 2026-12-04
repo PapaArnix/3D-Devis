@@ -644,3 +644,11 @@ textarea:focus {
   background: #101014;
   vertical-align: middle;
 }
+
+.brand-logo {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  object-fit: cover;
+  display: block;
+}
