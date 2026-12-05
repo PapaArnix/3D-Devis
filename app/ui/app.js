@@ -7,6 +7,7 @@ const state = {
   clients: [],
   catalog: [],
   amsRows: [],
+  importedFiles: [],
   quoteItems: [],
   lastCalc: null,
   config: null,
@@ -691,41 +692,112 @@ async function saveStockForm() {
   showToast(`« ${name} » enregistré dans le stock.`);
 }
 
-/* --- IMPORT SLICER (.GCODE / .3MF) --- */
-async function importSlicerFile() {
-  const res = await window.pywebview.api.pick_slicer_file();
-  if (res.cancelled) return;
-  if (!res.ok) {
-    showToast(`Erreur import : ${res.error}`);
+/* --- IMPORT SLICER (.GCODE / .3MF / .STL) 1 PAR 1 --- */
+function renderImportedFiles() {
+  const listEl = document.getElementById("importedFilesList");
+  const summaryEl = document.getElementById("importedFilesSummary");
+  const clearBtn = document.getElementById("btnClearImportedFiles");
+
+  if (state.importedFiles.length === 0) {
+    listEl.style.display = "none";
+    listEl.innerHTML = "";
+    clearBtn.style.display = "none";
+    summaryEl.textContent = "Aucun fichier importé";
     return;
   }
-  const d = res.data || {};
-  if (d.project_name) document.getElementById("project_name").value = d.project_name;
-  if (d.weight_g != null) document.getElementById("weight_used").value = d.weight_g;
-  if (d.print_hours != null) document.getElementById("print_hours").value = d.print_hours;
-  if (d.print_minutes != null) document.getElementById("print_minutes").value = d.print_minutes;
-  if (d.material) {
-    const match = Object.keys(state.presets).find((k) => k.toLowerCase().includes(d.material.toLowerCase()));
-    if (match) {
-      document.getElementById("material_name").value = match;
-      onMaterialChange();
+
+  listEl.style.display = "flex";
+  clearBtn.style.display = "inline-flex";
+
+  let totalW = 0;
+  let totalH = 0;
+  listEl.innerHTML = state.importedFiles
+    .map((f, idx) => {
+      const w = Number(f.weight_g) || 0;
+      const h = (Number(f.print_hours) || 0) + (Number(f.print_minutes) || 0) / 60;
+      totalW += w;
+      totalH += h;
+      const dur = fmtDurationHours(h);
+      return `<div class="imported-file-chip">
+        <span class="fname">${escapeHtml(f.filename)}</span>
+        <span class="fmeta">${fmtNum(w)} g • ${dur}</span>
+        <button class="fdel" type="button" title="Retirer ce fichier" onclick="removeImportedFile(${idx})">✕</button>
+      </div>`;
+    })
+    .join("");
+
+  summaryEl.textContent = `${state.importedFiles.length} fichier(s) • Total : ${fmtNum(totalW)} g • ${fmtDurationHours(totalH)}`;
+}
+
+window.removeImportedFile = async function (idx) {
+  state.importedFiles.splice(idx, 1);
+  await syncImportedFilesToCalculator();
+};
+
+async function clearImportedFiles() {
+  state.importedFiles = [];
+  document.getElementById("viewer3dCard").style.display = "none";
+  state.currentThumbnail = "";
+  renderImportedFiles();
+}
+
+async function syncImportedFilesToCalculator() {
+  renderImportedFiles();
+  if (state.importedFiles.length === 0) return;
+
+  let totalW = 0;
+  let totalH = 0;
+  let anyEstimated = false;
+  let totalVol = 0;
+  let combinedTris = [];
+
+  state.importedFiles.forEach((f) => {
+    if (f.weight_g != null) totalW += Number(f.weight_g) || 0;
+    if (f.print_hours != null) {
+      totalH += (Number(f.print_hours) || 0) + (Number(f.print_minutes) || 0) / 60;
     }
+    if (f.estimated) anyEstimated = true;
+    totalVol += Number(f.volume_cm3) || 0;
+    if (f.mesh && f.mesh.has_mesh && f.mesh.triangles) {
+      combinedTris = combinedTris.concat(f.mesh.triangles);
+    }
+  });
+
+  const hInt = Math.floor(totalH);
+  let mInt = Math.round((totalH - hInt) * 60);
+  let finalH = hInt;
+  if (mInt === 60) {
+    finalH += 1;
+    mInt = 0;
   }
 
-  if (res.mesh && res.mesh.has_mesh && viewer3d) {
+  document.getElementById("weight_used").value = round2(totalW);
+  document.getElementById("print_hours").value = finalH;
+  document.getElementById("print_minutes").value = mInt;
+
+  const first = state.importedFiles[0];
+  if (first && first.project_name) {
+    document.getElementById("project_name").value =
+      state.importedFiles.length === 1
+        ? first.project_name
+        : `${first.project_name} (${state.importedFiles.length} fichiers)`;
+  }
+
+  if (combinedTris.length > 0 && viewer3d) {
     document.getElementById("viewer3dCard").style.display = "block";
-    viewer3d.setMesh(res.mesh.triangles);
-    const dims = res.mesh.dimensions;
-    const vol = res.mesh.volume_cm3 ? ` • ${res.mesh.volume_cm3} cm³` : "";
-    document.getElementById("viewer3dDims").textContent = dims
-      ? `${dims.x} × ${dims.y} × ${dims.z} mm${vol}`
-      : "Modèle 3D chargé";
+    viewer3d.setMesh(combinedTris);
+    const dims = first.mesh && first.mesh.dimensions;
+    const vol = totalVol > 0 ? ` • ${round2(totalVol)} cm³` : "";
+    document.getElementById("viewer3dDims").textContent =
+      state.importedFiles.length === 1 && dims
+        ? `${dims.x} × ${dims.y} × ${dims.z} mm${vol}`
+        : `${state.importedFiles.length} modèles${vol}`;
     state.currentThumbnail = viewer3d.captureThumbnail();
   }
 
   const noticeEl = document.getElementById("viewer3dNotice");
   if (noticeEl) {
-    if (d.estimated) {
+    if (anyEstimated) {
       noticeEl.textContent = "Modèle non tranché : estimation depuis le volume 3D. Pour les valeurs exactes, exportez en .gcode ou .gcode.3mf depuis votre slicer.";
       noticeEl.style.display = "block";
     } else {
@@ -734,9 +806,42 @@ async function importSlicerFile() {
   }
 
   await runCalculation();
-  const prefix = d.estimated ? "Estimation 3D" : "Fichier slicé importé";
-  const platesTxt = d.plates_count > 1 ? ` (${d.plates_count} plateaux)` : "";
-  showToast(`${prefix}${platesTxt} : ${d.weight_g ?? "?"} g • ${d.print_hours ?? 0}h${String(d.print_minutes ?? 0).padStart(2, "0")}`);
+}
+
+async function importSlicerFile() {
+  const res = await window.pywebview.api.pick_slicer_file();
+  if (res.cancelled) return;
+  if (!res.ok) {
+    showToast(`Erreur import : ${res.error}`);
+    return;
+  }
+
+  const items = res.items || [res];
+  items.forEach((item) => {
+    const d = item.data || {};
+    state.importedFiles.push({
+      filename: d.filename || d.project_name || "fichier",
+      project_name: d.project_name || "",
+      weight_g: d.weight_g,
+      print_hours: d.print_hours,
+      print_minutes: d.print_minutes,
+      material: d.material,
+      estimated: Boolean(d.estimated),
+      volume_cm3: (item.mesh && item.mesh.volume_cm3) || d.volume_cm3 || 0,
+      mesh: item.mesh || null,
+    });
+    if (d.material && state.importedFiles.length === 1) {
+      const match = Object.keys(state.presets).find((k) => k.toLowerCase().includes(d.material.toLowerCase()));
+      if (match) {
+        document.getElementById("material_name").value = match;
+        onMaterialChange();
+      }
+    }
+  });
+
+  await syncImportedFilesToCalculator();
+  const last = state.importedFiles[state.importedFiles.length - 1];
+  showToast(`« ${last.filename} » ajouté (${state.importedFiles.length} fichier(s) au total)`);
 }
 
 /* --- MULTI-COULEURS / AMS --- */
@@ -1059,6 +1164,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("btnSaveProfile").addEventListener("click", saveCurrentProfile);
   document.getElementById("btnDeleteProfile").addEventListener("click", deleteCurrentProfile);
   document.getElementById("btnImportSlicer").addEventListener("click", importSlicerFile);
+  document.getElementById("btnClearImportedFiles").addEventListener("click", clearImportedFiles);
   document.getElementById("stock_spool_select").addEventListener("change", onStockSpoolSelected);
   document.getElementById("btnDeductFromStock").addEventListener("click", deductUsedFromStock);
   document.getElementById("btnSaveStock").addEventListener("click", saveStockForm);

@@ -135,9 +135,14 @@ class DesktopAPI:
             return {"ok": False, "error": str(exc)}
         if not paths:
             return {"ok": False, "cancelled": True}
-        if len(paths) == 1:
-            return self.parse_slicer_path(paths[0])
-        return self.parse_slicer_paths(list(paths))
+
+        items: list[dict[str, Any]] = []
+        for p in paths:
+            res = self.parse_slicer_path(p)
+            if not res.get("ok"):
+                return res
+            items.append(res)
+        return {"ok": True, "items": items}
 
     def parse_slicer_paths(self, path_strs: list[str]) -> dict[str, Any]:
         """Agrège plusieurs fichiers (.gcode, .3mf, .stl) sélectionnés ensemble."""
@@ -227,6 +232,7 @@ class DesktopAPI:
             p = Path(path_str)
             suffix = p.suffix.lower()
             data: dict[str, Any] = {
+                "filename": p.name,
                 "project_name": p.stem,
                 "weight_g": None,
                 "print_hours": None,
@@ -236,6 +242,7 @@ class DesktopAPI:
             }
             if suffix in (".gcode", ".3mf"):
                 data = parse_slicer_file(p)
+                data["filename"] = p.name
                 data.setdefault("estimated", False)
             mesh = {"has_mesh": False, "triangles": [], "dimensions": None, "volume_cm3": 0.0}
             if suffix in (".stl", ".3mf"):

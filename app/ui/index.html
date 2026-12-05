@@ -12,7 +12,7 @@
     <div class="brand">
       <img src="icon.png" alt="3D Devis" class="brand-logo" />
       <h1>3D <span>Devis</span></h1>
-      <span class="version-pill" id="appVersionBadge">v1.2.7</span>
+      <span class="version-pill" id="appVersionBadge">v1.2.8</span>
       <button class="update-btn" id="btnUpdateAvailable"></button>
     </div>
     <nav class="tabs">
@@ -37,7 +37,20 @@
         <input type="text" id="new_profile_name" placeholder="Nom du profil (ex: Bambu P1S)" />
         <button class="btn btn-secondary btn-sm" id="btnSaveProfile">Enregistrer profil</button>
         <button class="btn btn-danger" id="btnDeleteProfile" title="Supprimer le profil sélectionné">Supprimer</button>
-        <button class="btn btn-primary btn-sm" id="btnImportSlicer" title="Importer un modèle 3D (.3mf, .stl) ou un .gcode">Importer .3mf / .stl / .gcode</button>
+      </div>
+
+      <div class="imported-files-card">
+        <div class="imported-files-header">
+          <div>
+            <span class="profile-bar-label">Fichiers / Plateaux importés</span>
+            <span id="importedFilesSummary" style="font-size:12px; color:var(--muted); margin-left:8px;">Aucun fichier importé</span>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button class="btn btn-primary btn-sm" id="btnImportSlicer" title="Ajouter un fichier (.gcode, .3mf, .stl)">+ Importer un fichier (.gcode / .3mf / .stl)</button>
+            <button class="btn btn-secondary btn-sm" id="btnClearImportedFiles" style="display:none;">Tout vider</button>
+          </div>
+        </div>
+        <div class="imported-files-list" id="importedFilesList" style="display:none;"></div>
       </div>
 
       <div class="calc-layout">
