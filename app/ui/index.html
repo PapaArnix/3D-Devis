@@ -12,20 +12,34 @@
     <div class="brand">
       <img src="icon.png" alt="3D Devis" class="brand-logo" />
       <h1>3D <span>Devis</span></h1>
-      <span class="version-pill" id="appVersionBadge">v1.2.10</span>
+      <span class="version-pill" id="appVersionBadge">v1.3.0</span>
       <button class="update-btn" id="btnUpdateAvailable"></button>
     </div>
     <nav class="tabs">
-      <button class="tab-btn active" data-tab="calc">Calculateur</button>
-      <button class="tab-btn" data-tab="catalog">Catalogue</button>
+      <button class="tab-btn active" data-tab="calc" data-i18n="tab_calc">Calculateur</button>
+      <button class="tab-btn" data-tab="catalog" data-i18n="tab_catalog">Catalogue</button>
       <button class="tab-btn" data-tab="quote">
-        Devis &amp; Client <span class="badge-count" id="quoteCountBadge">0</span>
+        <span data-i18n="tab_quote">Devis &amp; Client</span> <span class="badge-count" id="quoteCountBadge">0</span>
       </button>
       <button class="tab-btn" data-tab="stock">
-        Stock Filament <span class="badge-count" id="stockAlertBadge" style="display:none; background:var(--danger);">0</span>
+        <span data-i18n="tab_stock">Stock Filament</span> <span class="badge-count" id="stockAlertBadge" style="display:none; background:var(--danger);">0</span>
       </button>
-      <button class="tab-btn" data-tab="settings">Entreprise &amp; Historique</button>
+      <button class="tab-btn" data-tab="stats" data-i18n="tab_stats">Statistiques</button>
+      <button class="tab-btn" data-tab="settings" data-i18n="tab_settings">Entreprise &amp; Historique</button>
     </nav>
+    <div class="top-controls">
+      <select id="themeSelect" class="top-select" title="Thème du logiciel & des PDF">
+        <option value="ember">Orange Sombre</option>
+        <option value="cyber">Cyber Cyan</option>
+        <option value="emerald">Émeraude</option>
+        <option value="royal">Royal Violet</option>
+        <option value="light">Clair Studio</option>
+      </select>
+      <select id="langSelect" class="top-select" title="Langue / Language">
+        <option value="fr">FR</option>
+        <option value="en">EN</option>
+      </select>
+    </div>
   </header>
 
   <main class="container">
@@ -242,47 +256,80 @@
             </div>
           </div>
 
-          <!-- 8. AUTRES COÛTS -->
+          <!-- 8. AUTRES COÛTS & EXPÉDITION -->
           <div class="card">
-            <div class="card-title">8. Autres coûts</div>
+            <div class="card-title" data-i18n="card_8">8. Autres coûts &amp; Expédition</div>
             <div class="field-row">
               <div class="field">
-                <label for="packaging_cost">Emballage (€)</label>
+                <label for="packaging_cost" data-i18n="lbl_packaging">Emballage (€)</label>
                 <input type="number" id="packaging_cost" min="0" step="0.1" value="0" />
               </div>
               <div class="field">
-                <label for="fixed_fees">Frais fixes (€)</label>
+                <label for="fixed_fees" data-i18n="lbl_fixed">Frais fixes (€)</label>
                 <input type="number" id="fixed_fees" min="0" step="0.1" value="0" />
               </div>
             </div>
             <div class="field-row">
               <div class="field">
-                <label for="failure_risk_percent">Risque d'échec (%)</label>
-                <input type="number" id="failure_risk_percent" min="0" step="0.5" value="2" />
-                <div class="hint">Ex : 2 = ~2% de risque d'échec d'impression.</div>
+                <label for="shipping_preset" data-i18n="lbl_shipping">Expédition (prédéfini)</label>
+                <select id="shipping_preset">
+                  <option value="0">Aucune (0 €)</option>
+                  <option value="3.50">Lettre suivie (~3,50 €)</option>
+                  <option value="4.90">Mondial Relay (~4,90 €)</option>
+                  <option value="6.95">Colissimo (~6,95 €)</option>
+                  <option value="12.90">Chronopost (~12,90 €)</option>
+                  <option value="custom">Personnalisé</option>
+                </select>
               </div>
               <div class="field">
-                <label>Coût autres</label>
+                <label for="shipping_cost" data-i18n="lbl_shipping_custom">Frais de port (€)</label>
+                <input type="number" id="shipping_cost" min="0" step="0.1" value="0" />
+              </div>
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="failure_risk_percent" data-i18n="lbl_failure">Risque d'échec (%)</label>
+                <input type="number" id="failure_risk_percent" min="0" step="0.5" value="2" />
+              </div>
+              <div class="field">
+                <label data-i18n="lbl_other_cost">Coût autres</label>
                 <div class="stat-box" id="box_other_cost">0,00 €</div>
               </div>
             </div>
           </div>
 
-          <!-- 9. MARGE & TAXES -->
+          <!-- 9. MARGE, TAXES & PLATEFORME -->
           <div class="card">
-            <div class="card-title">9. Marge &amp; taxes</div>
+            <div class="card-title" data-i18n="card_9">9. Marge, Taxes &amp; Plateforme</div>
             <div class="field-row">
               <div class="field">
-                <label for="margin_percent">Marge désirée (%)</label>
+                <label for="margin_percent" data-i18n="lbl_margin">Marge désirée (%)</label>
                 <input type="number" id="margin_percent" min="0" step="1" value="30" />
               </div>
               <div class="field">
-                <label for="vat_percent">TVA (%)</label>
+                <label for="vat_percent" data-i18n="lbl_vat">TVA (%)</label>
                 <input type="number" id="vat_percent" min="0" step="0.5" value="0" />
               </div>
             </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="platform_fee_preset" data-i18n="lbl_platform_fee">Commission plateforme (%)</label>
+                <select id="platform_fee_preset">
+                  <option value="0">Aucune (0 %)</option>
+                  <option value="2.9">Shopify / Stripe (2,9 %)</option>
+                  <option value="3.4">PayPal (3,4 %)</option>
+                  <option value="5">Vinted / LBC (5 %)</option>
+                  <option value="10">Etsy (10 %)</option>
+                  <option value="custom">Personnalisé</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="platform_fee_percent">%</label>
+                <input type="number" id="platform_fee_percent" min="0" max="90" step="0.1" value="0" />
+              </div>
+            </div>
             <div class="field">
-              <label for="rounding_mode">Arrondi prix TTC</label>
+              <label for="rounding_mode" data-i18n="lbl_rounding">Arrondi prix TTC</label>
               <select id="rounding_mode">
                 <option value="none">Pas d'arrondi</option>
                 <option value="0.10">Au 0,10 € supérieur</option>
@@ -335,6 +382,7 @@
               <div class="summary-divider"></div>
 
               <div class="summary-line"><span>Marge</span><span class="val" id="sum_margin">0,00 €</span></div>
+              <div class="summary-line" id="sum_net_profit_row" style="display:none;"><span data-i18n="sum_net_profit">Bénéfice net (après comm.)</span><span class="val" id="sum_net_profit" style="color:var(--success);">0,00 €</span></div>
               <div class="summary-line"><span>Prix avant taxes (HT)</span><span class="val" id="sum_ht">0,00 €</span></div>
               <div class="summary-line"><span>TVA</span><span class="val" id="sum_vat">0,00 €</span></div>
               <div class="summary-line"><span>Machine amortie dans</span><span class="val" id="sum_breakeven">—</span></div>
@@ -454,8 +502,9 @@
                 <span style="color:var(--accent);" id="q_total_ttc">0,00 €</span>
               </div>
               <div style="display:flex; flex-direction:column; gap:8px; margin-top:14px;">
-                <button class="btn btn-primary" id="btnGeneratePDF">Générer le devis PDF</button>
-                <button class="btn btn-secondary" id="btnOpenFolder">Ouvrir le dossier des devis</button>
+                <button class="btn btn-primary" id="btnGeneratePDF" data-i18n="btn_generate_pdf">Générer le devis PDF</button>
+                <button class="btn btn-secondary" id="btnSendEmail" data-i18n="btn_send_email">Préparer l'email client</button>
+                <button class="btn btn-secondary" id="btnOpenFolder" data-i18n="btn_open_folder">Ouvrir le dossier des devis</button>
               </div>
             </div>
           </div>
@@ -550,6 +599,39 @@
       </div>
     </section>
 
+    <!-- ONGLET : STATISTIQUES & RENTABILITÉ -->
+    <section id="tab-stats" class="tab-panel">
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Chiffre d'affaires accepté</div>
+          <div class="kpi-value" style="color:var(--accent);" id="stat_ca_accepted">0,00 €</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">En attente</div>
+          <div class="kpi-value" id="stat_ca_pending">0,00 €</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Devis acceptés / Total</div>
+          <div class="kpi-value" id="stat_counts">0 / 0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Taux de conversion</div>
+          <div class="kpi-value" style="color:var(--success);" id="stat_conv_rate">0 %</div>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <div class="card-title">Chiffre d'affaires par mois (Acceptés)</div>
+          <div id="statsMonthChart"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">Top Clients</div>
+          <div id="statsTopClients"></div>
+        </div>
+      </div>
+    </section>
+
     <!-- ONGLET 4 : MON ENTREPRISE & HISTORIQUE -->
     <section id="tab-settings" class="tab-panel">
       <div class="two-col">
@@ -591,6 +673,16 @@
             <label for="comp_payment_terms">Conditions de paiement</label>
             <textarea id="comp_payment_terms" rows="2"></textarea>
           </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="comp_iban">IBAN (affiché sur les factures)</label>
+              <input type="text" id="comp_iban" placeholder="FR76 ...." />
+            </div>
+            <div class="field">
+              <label for="comp_payment_link">Lien paiement (PayPal / Wero)</label>
+              <input type="text" id="comp_payment_link" placeholder="https://paypal.me/..." />
+            </div>
+          </div>
           <div class="field">
             <label>Logo de l'entreprise (affiché sur les PDF)</label>
             <div style="display:flex; gap:8px; align-items:center;">
@@ -611,6 +703,7 @@
   </main>
 
   <div class="toast" id="toast"></div>
+  <script src="i18n.js"></script>
   <script src="viewer3d.js"></script>
   <script src="app.js"></script>
 </body>

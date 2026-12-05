@@ -53,8 +53,76 @@ class QuotePDF(FPDF):
         self.cell(0, 8, f"Page {self.page_no()}/{{nb}}", align="C")
 
 
+PDF_THEMES: dict[str, dict[str, tuple[int, int, int]]] = {
+    "ember": {"header": (24, 24, 27), "accent": (232, 108, 44), "table": (35, 35, 40)},
+    "cyber": {"header": (15, 23, 42), "accent": (6, 182, 212), "table": (23, 37, 64)},
+    "emerald": {"header": (15, 31, 24), "accent": (16, 185, 129), "table": (22, 46, 36)},
+    "royal": {"header": (23, 18, 38), "accent": (139, 92, 246), "table": (38, 29, 64)},
+    "light": {"header": (30, 58, 138), "accent": (37, 99, 235), "table": (37, 99, 235)},
+}
+
+PDF_LABELS: dict[str, dict[str, str]] = {
+    "fr": {
+        "DEVIS": "DEVIS",
+        "FACTURE": "FACTURE",
+        "issue_date": "Date d'émission",
+        "valid_until": "Valable jusqu'au",
+        "invoice_ref": "Réf. devis",
+        "invoice_sub": "Facture acquittée / à régler",
+        "emitter": "ÉMETTEUR",
+        "client": "CLIENT",
+        "tel": "Tél",
+        "email": "Email",
+        "col_desc": "Désignation",
+        "col_qty": "Qté",
+        "col_pu": "P.U. HT",
+        "col_vat": "TVA",
+        "col_tot": "Total HT",
+        "subtotal": "Sous-total HT",
+        "discount": "Remise",
+        "after_discount": "Total HT après remise",
+        "total_vat": "Total TVA",
+        "total_ttc": "TOTAL TTC",
+        "delay": "Délai estimé",
+        "terms": "Conditions",
+        "notes": "Remarques :",
+        "sig": "Bon pour accord (Date et signature) :",
+        "iban": "IBAN",
+        "pay_link": "Lien de paiement",
+    },
+    "en": {
+        "DEVIS": "QUOTE",
+        "FACTURE": "INVOICE",
+        "issue_date": "Issue date",
+        "valid_until": "Valid until",
+        "invoice_ref": "Quote ref.",
+        "invoice_sub": "Invoice payable upon receipt",
+        "emitter": "FROM",
+        "client": "BILL TO",
+        "tel": "Phone",
+        "email": "Email",
+        "col_desc": "Description",
+        "col_qty": "Qty",
+        "col_pu": "Unit Price",
+        "col_vat": "VAT",
+        "col_tot": "Total Excl.",
+        "subtotal": "Subtotal Excl. VAT",
+        "discount": "Discount",
+        "after_discount": "Total after discount",
+        "total_vat": "Total VAT",
+        "total_ttc": "TOTAL INCL. VAT",
+        "delay": "Estimated lead time",
+        "terms": "Payment terms",
+        "notes": "Notes:",
+        "sig": "Accepted & Signed (Date & Signature):",
+        "iban": "IBAN",
+        "pay_link": "Payment link",
+    },
+}
+
+
 def generate_quote_pdf(quote_data: dict[str, Any], output_path: Path) -> Path:
-    """Génère un devis PDF complet à partir des données fournies."""
+    """Génère un devis ou une facture PDF complet aux couleurs du thème choisi."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     pdf = QuotePDF()
@@ -66,8 +134,17 @@ def generate_quote_pdf(quote_data: dict[str, Any], output_path: Path) -> Path:
     client = quote_data.get("client", {})
     items = quote_data.get("items", [])
 
+    lang = str(quote_data.get("language") or "fr").lower()
+    tr = PDF_LABELS.get(lang, PDF_LABELS["fr"])
+    theme_key = str(quote_data.get("theme") or "ember").lower()
+    theme = PDF_THEMES.get(theme_key, PDF_THEMES["ember"])
+    hdr_rgb = theme["header"]
+    acc_rgb = theme["accent"]
+    tbl_rgb = theme["table"]
+
     doc_type = str(quote_data.get("doc_type") or "DEVIS").upper()
     is_invoice = doc_type == "FACTURE"
+    doc_title = tr["FACTURE"] if is_invoice else tr["DEVIS"]
 
     quote_number = quote_data.get("quote_number") or ("FAC-2026-001" if is_invoice else "DEV-2026-001")
     issue_date_str = quote_data.get("issue_date") or datetime.now().strftime("%d/%m/%Y")
@@ -76,10 +153,10 @@ def generate_quote_pdf(quote_data: dict[str, Any], output_path: Path) -> Path:
         datetime.now() + timedelta(days=validity_days)
     ).strftime("%d/%m/%Y")
 
-    # Bandeau supérieur
-    pdf.set_fill_color(24, 24, 27)
+    # Bandeau supérieur aux couleurs du thème
+    pdf.set_fill_color(*hdr_rgb)
     pdf.rect(0, 0, 210, 34, style="F")
-    pdf.set_fill_color(232, 108, 44)
+    pdf.set_fill_color(*acc_rgb)
     pdf.rect(0, 34, 210, 1.5, style="F")
 
     logo_path_str = str(company.get("logo_path") or "").strip()
@@ -105,34 +182,34 @@ def generate_quote_pdf(quote_data: dict[str, Any], output_path: Path) -> Path:
     pdf.set_xy(75, 11)
     pdf.set_font(ff, "B", 20)
     pdf.set_text_color(255, 255, 255)
-    pdf.cell(60, 10, doc_type, align="C")
+    pdf.cell(60, 10, doc_title, align="C")
 
     pdf.set_xy(136, 8)
     pdf.set_font(ff, "B", 11)
-    pdf.set_text_color(232, 108, 44)
+    pdf.set_text_color(*acc_rgb)
     pdf.cell(60, 6, f"N° {quote_number}", align="R")
 
     pdf.set_xy(136, 15)
     pdf.set_font(ff, "", 9)
-    pdf.set_text_color(210, 210, 215)
-    pdf.cell(60, 5, f"Date d'émission : {issue_date_str}", align="R")
+    pdf.set_text_color(220, 224, 230)
+    pdf.cell(60, 5, f"{tr['issue_date']} : {issue_date_str}", align="R")
     pdf.set_xy(136, 20.5)
     if is_invoice:
         ref_quote = quote_data.get("source_quote_number") or ""
-        sub_line = f"Réf. devis : {ref_quote}" if ref_quote else "Facture acquittée / à régler"
+        sub_line = f"{tr['invoice_ref']} : {ref_quote}" if ref_quote else tr["invoice_sub"]
         pdf.cell(60, 5, sub_line, align="R")
     else:
-        pdf.cell(60, 5, f"Valable jusqu'au : {valid_until_str}", align="R")
+        pdf.cell(60, 5, f"{tr['valid_until']} : {valid_until_str}", align="R")
 
     # Blocs Émetteur & Client
     y_blocks = 43
     pdf.set_xy(14, y_blocks)
     pdf.set_font(ff, "B", 9)
-    pdf.set_text_color(232, 108, 44)
-    pdf.cell(88, 6, "ÉMETTEUR")
+    pdf.set_text_color(*acc_rgb)
+    pdf.cell(88, 6, tr["emitter"])
 
     pdf.set_xy(110, y_blocks)
-    pdf.cell(86, 6, "CLIENT")
+    pdf.cell(86, 6, tr["client"])
 
     # Lignes émetteur
     pdf.set_xy(14, y_blocks + 6)
@@ -146,9 +223,9 @@ def generate_quote_pdf(quote_data: dict[str, Any], output_path: Path) -> Path:
     if company.get("address"):
         emitter_lines.append(str(company["address"]))
     if company.get("phone"):
-        emitter_lines.append(f"Tél : {company['phone']}")
+        emitter_lines.append(f"{tr['tel']} : {company['phone']}")
     if company.get("email"):
-        emitter_lines.append(f"Email : {company['email']}")
+        emitter_lines.append(f"{tr['email']} : {company['email']}")
     if company.get("siret"):
         emitter_lines.append(f"SIRET : {company['siret']}")
 
@@ -170,9 +247,9 @@ def generate_quote_pdf(quote_data: dict[str, Any], output_path: Path) -> Path:
     if client.get("address"):
         client_lines.append(str(client["address"]))
     if client.get("phone"):
-        client_lines.append(f"Tél : {client['phone']}")
+        client_lines.append(f"{tr['tel']} : {client['phone']}")
     if client.get("email"):
-        client_lines.append(f"Email : {client['email']}")
+        client_lines.append(f"{tr['email']} : {client['email']}")
 
     y_cli = y_blocks + 12
     for line in client_lines:
@@ -184,10 +261,10 @@ def generate_quote_pdf(quote_data: dict[str, Any], output_path: Path) -> Path:
 
     # Tableau des prestations
     col_w = [86, 18, 28, 18, 32]  # total = 182 mm (14 -> 196)
-    headers = ["Désignation", "Qté", "P.U. HT", "TVA", "Total HT"]
+    headers = [tr["col_desc"], tr["col_qty"], tr["col_pu"], tr["col_vat"], tr["col_tot"]]
 
     pdf.set_xy(14, y_table)
-    pdf.set_fill_color(35, 35, 40)
+    pdf.set_fill_color(*tbl_rgb)
     pdf.set_text_color(255, 255, 255)
     pdf.set_font(ff, "B", 9)
 
@@ -297,19 +374,19 @@ def generate_quote_pdf(quote_data: dict[str, Any], output_path: Path) -> Path:
         pdf.cell(38, 6, value, align="R")
         y_totals += 6.2
 
-    _total_line("Sous-total HT", pdf.fmt_eur(subtotal_ht))
+    _total_line(tr["subtotal"], pdf.fmt_eur(subtotal_ht))
     if discount_amount > 0:
-        _total_line(f"Remise ({discount_pct:g} %)", f"- {pdf.fmt_eur(discount_amount)}")
-        _total_line("Total HT après remise", pdf.fmt_eur(total_ht))
-    _total_line("Total TVA", pdf.fmt_eur(effective_vat))
+        _total_line(f"{tr['discount']} ({discount_pct:g} %)", f"- {pdf.fmt_eur(discount_amount)}")
+        _total_line(tr["after_discount"], pdf.fmt_eur(total_ht))
+    _total_line(tr["total_vat"], pdf.fmt_eur(effective_vat))
 
     y_totals += 1.5
-    pdf.set_fill_color(24, 24, 27)
+    pdf.set_fill_color(*hdr_rgb)
     pdf.rect(118, y_totals, 78, 10, style="F")
     pdf.set_xy(121, y_totals + 2)
     pdf.set_font(ff, "B", 11)
-    pdf.set_text_color(232, 108, 44)
-    pdf.cell(36, 6, "TOTAL TTC", align="L")
+    pdf.set_text_color(*acc_rgb)
+    pdf.cell(36, 6, tr["total_ttc"], align="L")
     pdf.set_text_color(255, 255, 255)
     pdf.cell(36, 6, pdf.fmt_eur(total_ttc), align="R")
 
@@ -326,12 +403,22 @@ def generate_quote_pdf(quote_data: dict[str, Any], output_path: Path) -> Path:
     delivery_delay = str(quote_data.get("delivery_delay") or "").strip()
     if delivery_delay:
         pdf.set_x(14)
-        pdf.multi_cell(182, 4.5, f"Délai estimé : {delivery_delay}")
+        pdf.multi_cell(182, 4.5, f"{tr['delay']} : {delivery_delay}")
 
     payment_terms = str(company.get("payment_terms") or "").strip()
     if payment_terms:
         pdf.set_x(14)
-        pdf.multi_cell(182, 4.5, f"Conditions : {payment_terms}")
+        pdf.multi_cell(182, 4.5, f"{tr['terms']} : {payment_terms}")
+
+    iban = str(company.get("iban") or "").strip()
+    if iban:
+        pdf.set_x(14)
+        pdf.multi_cell(182, 4.5, f"{tr['iban']} : {iban}")
+
+    pay_link = str(company.get("payment_link") or "").strip()
+    if pay_link:
+        pdf.set_x(14)
+        pdf.multi_cell(182, 4.5, f"{tr['pay_link']} : {pay_link}")
 
     notes = str(quote_data.get("notes") or "").strip()
     if notes:
@@ -339,7 +426,7 @@ def generate_quote_pdf(quote_data: dict[str, Any], output_path: Path) -> Path:
         pdf.ln(1.5)
         pdf.set_x(14)
         pdf.set_font(ff, "B", 8.5)
-        pdf.cell(182, 4.5, "Remarques :")
+        pdf.cell(182, 4.5, tr["notes"])
         pdf.ln()
         pdf.set_x(14)
         pdf.set_font(ff, "", 8.5)
@@ -356,7 +443,7 @@ def generate_quote_pdf(quote_data: dict[str, Any], output_path: Path) -> Path:
         pdf.set_xy(123, y_sig + 2)
         pdf.set_font(ff, "B", 8.5)
         pdf.set_text_color(60, 60, 68)
-        pdf.cell(70, 4.5, "Bon pour accord (Date et signature) :")
+        pdf.cell(70, 4.5, tr["sig"])
 
     pdf.output(str(output_path))
     return output_path

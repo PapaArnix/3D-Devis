@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
 import sys
+import tempfile
 import urllib.request
 import webbrowser
 from dataclasses import asdict
@@ -269,6 +271,73 @@ class DesktopAPI:
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
+    def parse_slicer_bytes(self, filename: str, b64_data: str) -> dict[str, Any]:
+        """Analyse un fichier déposé en glisser-déposer (encodé en base64)."""
+        try:
+            raw = base64.b64decode(b64_data)
+            suffix = Path(filename).suffix.lower()
+            with tempfile.TemporaryDirectory() as tmpdir:
+                tmp_path = Path(tmpdir) / Path(filename).name
+                tmp_path.write_bytes(raw)
+                res = self.parse_slicer_path(str(tmp_path))
+                if res.get("ok") and res.get("data"):
+                    res["data"]["filename"] = Path(filename).name
+                    res["data"]["project_name"] = Path(filename).stem
+                return res
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def save_preferences(self, language: str | None = None, theme: str | None = None) -> dict[str, Any]:
+        cfg = load_config()
+        if language in ("fr", "en"):
+            cfg["language"] = language
+        if theme in ("ember", "cyber", "emerald", "royal", "light"):
+            cfg["theme"] = theme
+        save_config(cfg)
+        return {"ok": True, "language": cfg.get("language", "fr"), "theme": cfg.get("theme", "ember")}
+
+    def get_dashboard_stats(self) -> dict[str, Any]:
+        history = load_quotes_history()
+        stock = load_stock()
+        total_quotes = len(history)
+        accepted = [h for h in history if h.get("status") == "Accepté"]
+        pending = [h for h in history if h.get("status", "En attente") == "En attente"]
+        cancelled = [h for h in history if h.get("status") in ("Annulé", "Refusé")]
+
+        ca_accepted = round(sum(float(h.get("total_ttc") or 0.0) for h in accepted), 2)
+        ca_pending = round(sum(float(h.get("total_ttc") or 0.0) for h in pending), 2)
+        conv_rate = round((len(accepted) / total_quotes * 100.0), 1) if total_quotes > 0 else 0.0
+
+        by_month: dict[str, float] = {}
+        by_client: dict[str, float] = {}
+        for h in accepted:
+            ttc = float(h.get("total_ttc") or 0.0)
+            date_str = str(h.get("issue_date") or "")
+            parts = date_str.split("/")
+            month_key = f"{parts[1]}/{parts[2]}" if len(parts) == 3 else "Autre"
+            by_month[month_key] = round(by_month.get(month_key, 0.0) + ttc, 2)
+            cname = str(h.get("client_name") or "Client")
+            by_client[cname] = round(by_client.get(cname, 0.0) + ttc, 2)
+
+        top_clients = sorted(by_client.items(), key=lambda x: x[1], reverse=True)[:5]
+        stock_value = round(
+            sum((float(s.get("remaining_g") or 0.0) / 1000.0) * float(s.get("price_per_kg") or 0.0) for s in stock),
+            2,
+        )
+
+        return {
+            "total_quotes": total_quotes,
+            "accepted_count": len(accepted),
+            "pending_count": len(pending),
+            "cancelled_count": len(cancelled),
+            "ca_accepted": ca_accepted,
+            "ca_pending": ca_pending,
+            "conversion_rate": conv_rate,
+            "stock_value": stock_value,
+            "by_month": [{"month": k, "total": v} for k, v in list(by_month.items())[-6:]],
+            "top_clients": [{"name": k, "total": v} for k, v in top_clients],
+        }
+
     def pick_logo_file(self) -> dict[str, Any]:
         if not webview.windows:
             return {"ok": False, "error": "Fenêtre non disponible"}
@@ -342,6 +411,8 @@ class DesktopAPI:
             invoice_data["quote_number"] = inv_num
             invoice_data["issue_date"] = datetime.now().strftime("%d/%m/%Y")
             invoice_data["company"] = cfg.get("company", {})
+            invoice_data["language"] = cfg.get("language", "fr")
+            invoice_data["theme"] = cfg.get("theme", "ember")
 
             generate_quote_pdf(invoice_data, output_path)
             _, deducted_g, _ = update_quote_status(entry_id, "Accepté")
@@ -407,6 +478,8 @@ class DesktopAPI:
                 "company": cfg.get("company", {}),
                 "client": payload.get("client", {}),
                 "items": payload.get("items", []),
+                "language": cfg.get("language", "fr"),
+                "theme": cfg.get("theme", "ember"),
             }
 
             generate_quote_pdf(quote_data, output_path)

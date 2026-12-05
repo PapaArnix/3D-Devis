@@ -47,6 +47,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "payment_terms": "Paiement à réception de facture ou 30% d'acompte à la commande.",
         "validity_days": 30,
         "logo_path": "",
+        "iban": "",
+        "payment_link": "",
     },
     "defaults": {
         "kwh_price": 0.21,
@@ -55,6 +57,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "maintenance_per_h": 0.15,
         "labor_rate_per_h": 15.0,
     },
+    "language": "fr",
+    "theme": "ember",
     "last_quote_seq": 0,
     "last_invoice_seq": 0,
 }

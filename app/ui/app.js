@@ -69,7 +69,7 @@ function getCalcInputs() {
     post_minutes: num("post_minutes"),
     labor_rate_per_h: num("labor_rate_per_h"),
     packaging_cost: num("packaging_cost"),
-    fixed_fees: num("fixed_fees"),
+    fixed_fees: num("fixed_fees") + num("shipping_cost"),
     failure_risk_percent: num("failure_risk_percent"),
     margin_percent: num("margin_percent"),
     vat_percent: num("vat_percent"),
@@ -127,6 +127,17 @@ async function runCalculation() {
 
   document.getElementById("sum_total_cost").textContent = fmtEur(res.total_cost_per_piece);
   document.getElementById("sum_margin").textContent = fmtEur(res.margin_amount_per_piece);
+
+  const feePct = Math.max(0, parseFloat(document.getElementById("platform_fee_percent").value) || 0);
+  const netRow = document.getElementById("sum_net_profit_row");
+  if (feePct > 0) {
+    const netProfit = round2(effHt - res.total_cost_per_piece - effTtc * (feePct / 100));
+    document.getElementById("sum_net_profit").textContent = fmtEur(netProfit);
+    netRow.style.display = "flex";
+  } else {
+    netRow.style.display = "none";
+  }
+
   document.getElementById("sum_ht").textContent = fmtEur(effHt);
   document.getElementById("sum_vat").textContent = fmtEur(effVat);
   document.getElementById("sum_breakeven").textContent = res.break_even_units
@@ -315,6 +326,8 @@ function loadCompanyFields(cfg) {
   document.getElementById("comp_validity").value = c.validity_days || 30;
   document.getElementById("comp_vat_mention").value = c.vat_mention || "";
   document.getElementById("comp_payment_terms").value = c.payment_terms || "";
+  document.getElementById("comp_iban").value = c.iban || "";
+  document.getElementById("comp_payment_link").value = c.payment_link || "";
   const logoEl = document.getElementById("comp_logo_status");
   if (logoEl) {
     logoEl.textContent = c.logo_path ? "Logo configuré ✓" : "Aucun logo";
@@ -1091,6 +1104,105 @@ async function checkUpdates() {
   }
 }
 
+/* --- THÈME & LANGUE --- */
+function applyTheme(themeName) {
+  const t = themeName || "ember";
+  document.documentElement.setAttribute("data-theme", t);
+  const sel = document.getElementById("themeSelect");
+  if (sel) sel.value = t;
+}
+
+function applyLanguage(lang) {
+  const l = lang === "en" ? "en" : "fr";
+  const dict = (window.I18N && window.I18N[l]) || {};
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    const key = el.getAttribute("data-i18n");
+    if (dict[key]) el.textContent = dict[key];
+  });
+  const sel = document.getElementById("langSelect");
+  if (sel) sel.value = l;
+}
+
+/* --- TABLEAU DE BORD / STATISTIQUES --- */
+async function renderDashboard() {
+  if (!window.pywebview || !window.pywebview.api) return;
+  const stats = await window.pywebview.api.get_dashboard_stats();
+  document.getElementById("stat_ca_accepted").textContent = fmtEur(stats.ca_accepted);
+  document.getElementById("stat_ca_pending").textContent = fmtEur(stats.ca_pending);
+  document.getElementById("stat_counts").textContent = `${stats.accepted_count} / ${stats.total_quotes}`;
+  document.getElementById("stat_conv_rate").textContent = `${stats.conversion_rate} %`;
+
+  const monthEl = document.getElementById("statsMonthChart");
+  if (!stats.by_month || stats.by_month.length === 0) {
+    monthEl.innerHTML = `<div class="empty-state">Aucune donnée acceptée pour le moment.</div>`;
+  } else {
+    const maxVal = Math.max(1, ...stats.by_month.map((m) => m.total));
+    monthEl.innerHTML = stats.by_month
+      .map((m) => {
+        const pct = Math.round((m.total / maxVal) * 100);
+        return `<div class="bar-row">
+          <span>${escapeHtml(m.month)}</span>
+          <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
+          <strong style="text-align:right;">${fmtEur(m.total)}</strong>
+        </div>`;
+      })
+      .join("");
+  }
+
+  const cliEl = document.getElementById("statsTopClients");
+  if (!stats.top_clients || stats.top_clients.length === 0) {
+    cliEl.innerHTML = `<div class="empty-state">Aucun client avec devis accepté.</div>`;
+  } else {
+    cliEl.innerHTML = `<table class="quote-table"><thead><tr><th>Client</th><th class="num">CA TTC</th></tr></thead><tbody>${stats.top_clients
+      .map((c) => `<tr><td style="font-weight:700;">${escapeHtml(c.name)}</td><td class="num" style="color:var(--accent); font-weight:700;">${fmtEur(c.total)}</td></tr>`)
+      .join("")}</tbody></table>`;
+  }
+}
+
+/* --- GLISSER-DÉPOSER FICHIERS --- */
+function setupDragAndDrop() {
+  const zone = document.getElementById("tab-calc");
+  if (!zone) return;
+  zone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    zone.classList.add("drag-over");
+  });
+  zone.addEventListener("dragleave", () => zone.classList.remove("drag-over"));
+  zone.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    zone.classList.remove("drag-over");
+    const files = Array.from(e.dataTransfer?.files || []);
+    for (const file of files) {
+      const lower = file.name.toLowerCase();
+      if (!lower.endsWith(".gcode") && !lower.endsWith(".3mf") && !lower.endsWith(".stl")) continue;
+      const b64 = await new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || "").split(",")[1] || "");
+        reader.readAsDataURL(file);
+      });
+      const res = await window.pywebview.api.parse_slicer_bytes(file.name, b64);
+      if (res && res.ok) {
+        const d = res.data || {};
+        state.importedFiles.push({
+          filename: d.filename || file.name,
+          project_name: d.project_name || file.name,
+          weight_g: d.weight_g,
+          print_hours: d.print_hours,
+          print_minutes: d.print_minutes,
+          material: d.material,
+          estimated: Boolean(d.estimated),
+          volume_cm3: (res.mesh && res.mesh.volume_cm3) || d.volume_cm3 || 0,
+          mesh: res.mesh || null,
+        });
+      }
+    }
+    if (state.importedFiles.length > 0) {
+      await syncImportedFilesToCalculator();
+      showToast(`${files.length} fichier(s) importé(s) par glisser-déposer !`);
+    }
+  });
+}
+
 async function initApp() {
   const boot = await window.pywebview.api.bootstrap();
   state.presets = boot.presets;
@@ -1103,6 +1215,9 @@ async function initApp() {
   if (boot.app_version) {
     document.getElementById("appVersionBadge").textContent = `v${boot.app_version}`;
   }
+
+  applyTheme(boot.config.theme || "ember");
+  applyLanguage(boot.config.language || "fr");
 
   populateMaterialPresets();
   populateStockMaterialSelect();
@@ -1125,7 +1240,9 @@ async function initApp() {
 
   renderQuoteItems();
   await renderHistory();
+  await renderDashboard();
   await runCalculation();
+  setupDragAndDrop();
   checkUpdates();
 }
 
@@ -1143,7 +1260,38 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   document.querySelectorAll(".tab-btn").forEach((btn) => {
-    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    btn.addEventListener("click", () => {
+      switchTab(btn.dataset.tab);
+      if (btn.dataset.tab === "stats") renderDashboard();
+    });
+  });
+
+  document.getElementById("themeSelect").addEventListener("change", async (e) => {
+    const t = e.target.value;
+    applyTheme(t);
+    await window.pywebview.api.save_preferences(null, t);
+    showToast("Thème appliqué (interface & PDF) !");
+  });
+
+  document.getElementById("langSelect").addEventListener("change", async (e) => {
+    const l = e.target.value;
+    applyLanguage(l);
+    await window.pywebview.api.save_preferences(l, null);
+    showToast(l === "en" ? "Language switched to English!" : "Langue passée en Français !");
+  });
+
+  document.getElementById("shipping_preset").addEventListener("change", (e) => {
+    if (e.target.value !== "custom") {
+      document.getElementById("shipping_cost").value = e.target.value;
+      runCalculation();
+    }
+  });
+
+  document.getElementById("platform_fee_preset").addEventListener("change", (e) => {
+    if (e.target.value !== "custom") {
+      document.getElementById("platform_fee_percent").value = e.target.value;
+      runCalculation();
+    }
   });
 
   const calcInputs = document.querySelectorAll("#tab-calc input, #tab-calc select");
@@ -1239,9 +1387,24 @@ document.addEventListener("DOMContentLoaded", () => {
       validity_days: parseInt(document.getElementById("comp_validity").value, 10) || 30,
       vat_mention: document.getElementById("comp_vat_mention").value.trim(),
       payment_terms: document.getElementById("comp_payment_terms").value.trim(),
+      iban: document.getElementById("comp_iban").value.trim(),
+      payment_link: document.getElementById("comp_payment_link").value.trim(),
     };
     await window.pywebview.api.save_company(company);
     showToast("Informations entreprise enregistrées !");
+  });
+
+  document.getElementById("btnSendEmail").addEventListener("click", () => {
+    const email = document.getElementById("client_email").value.trim();
+    const qnum = document.getElementById("quote_number").value.trim();
+    const cname = document.getElementById("client_name").value.trim() || "Client";
+    const total = document.getElementById("q_total_ttc").textContent;
+    const isEn = document.getElementById("langSelect").value === "en";
+    const subject = isEn ? `3D Printing Quote ${qnum}` : `Devis impression 3D N° ${qnum}`;
+    const body = isEn
+      ? `Hello ${cname},\n\nPlease find attached our quote ${qnum} for a total of ${total}.\n\nBest regards.`
+      : `Bonjour ${cname},\n\nVeuillez trouver ci-joint notre devis N° ${qnum} d'un montant total de ${total}.\n\nCordialement.`;
+    window.pywebview.api.open_url(`mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`);
   });
 
   document.getElementById("btnGeneratePDF").addEventListener("click", async () => {

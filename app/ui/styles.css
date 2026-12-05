@@ -711,3 +711,122 @@ textarea:focus {
 .imported-file-chip .fdel:hover {
   color: var(--danger);
 }
+
+/* === 5 THÈMES VISUELS === */
+[data-theme="cyber"] {
+  --bg: #070b14;
+  --card: #0f172a;
+  --card-border: #1e293b;
+  --input-bg: #162033;
+  --input-border: #2a3a54;
+  --text: #f1f5f9;
+  --muted: #94a3b8;
+  --accent: #06b6d4;
+  --accent-hover: #22d3ee;
+  --accent-soft: rgba(6, 182, 212, 0.16);
+}
+
+[data-theme="emerald"] {
+  --bg: #06100c;
+  --card: #0e1e17;
+  --card-border: #1b362a;
+  --input-bg: #142920;
+  --input-border: #254a3a;
+  --text: #ecfdf5;
+  --muted: #86b39d;
+  --accent: #10b981;
+  --accent-hover: #34d399;
+  --accent-soft: rgba(16, 185, 129, 0.16);
+}
+
+[data-theme="royal"] {
+  --bg: #0c0916;
+  --card: #161126;
+  --card-border: #2b2147;
+  --input-bg: #1f1836;
+  --input-border: #3a2d5e;
+  --text: #f5f3ff;
+  --muted: #a79bc7;
+  --accent: #8b5cf6;
+  --accent-hover: #a78bfa;
+  --accent-soft: rgba(139, 92, 246, 0.16);
+}
+
+[data-theme="light"] {
+  --bg: #f1f5f9;
+  --card: #ffffff;
+  --card-border: #e2e8f0;
+  --input-bg: #f8fafc;
+  --input-border: #cbd5e1;
+  --text: #0f172a;
+  --muted: #64748b;
+  --accent: #2563eb;
+  --accent-hover: #3b82f6;
+  --accent-soft: rgba(37, 99, 235, 0.12);
+}
+
+[data-theme="light"] .topbar {
+  background: rgba(255, 255, 255, 0.94);
+}
+
+[data-theme="light"] .card-title,
+[data-theme="light"] .summary-line {
+  color: #1e293b;
+}
+
+[data-theme="light"] .stat-box,
+[data-theme="light"] .imported-file-chip,
+[data-theme="light"] .ams-box {
+  background: #f8fafc;
+}
+
+[data-theme="light"] .summary-header {
+  background: linear-gradient(135deg, #1e3a8a, #2563eb);
+  color: #ffffff;
+}
+
+[data-theme="light"] .price-highlight .caption {
+  color: #0f172a;
+}
+
+/* Sélecteurs topbar & Dashboard */
+.top-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.top-select {
+  width: auto !important;
+  padding: 6px 10px !important;
+  font-size: 12px !important;
+  border-radius: 8px !important;
+}
+
+.drag-over {
+  border-color: var(--accent) !important;
+  background: var(--accent-soft) !important;
+}
+
+.bar-row {
+  display: grid;
+  grid-template-columns: 90px 1fr 85px;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+
+.bar-track {
+  height: 12px;
+  background: var(--input-bg);
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid var(--card-border);
+}
+
+.bar-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 999px;
+}
