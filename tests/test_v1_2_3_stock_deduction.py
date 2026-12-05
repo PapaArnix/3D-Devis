@@ -158,3 +158,13 @@ def test_multiplate_gcode_3mf_time_and_3d_layout(tmp_path: Path):
     assert mesh["has_mesh"] is True
     # Les 2 objets de 10mm décalés de 15mm donnent une largeur X >= 25mm
     assert mesh["dimensions"]["x"] >= 25.0
+
+
+def test_gcode_comma_separated_weights():
+    from app.slicer_parser import parse_gcode_text
+
+    gc = "; filament used [g] = 48.17, 2.98\n; total estimated time: 2h 25m 0s\n"
+    res = parse_gcode_text(gc, "evolie.gcode")
+    assert res["weight_g"] == 51.15
+    assert res["print_hours"] == 2
+    assert res["print_minutes"] == 25

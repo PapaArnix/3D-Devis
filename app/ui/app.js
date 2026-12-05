@@ -715,6 +715,16 @@ async function importSlicerFile() {
     state.currentThumbnail = viewer3d.captureThumbnail();
   }
 
+  const noticeEl = document.getElementById("viewer3dNotice");
+  if (noticeEl) {
+    if (d.estimated) {
+      noticeEl.textContent = "Modèle non tranché : estimation depuis le volume 3D. Pour les valeurs exactes, exportez en .gcode ou .gcode.3mf depuis votre slicer.";
+      noticeEl.style.display = "block";
+    } else {
+      noticeEl.style.display = "none";
+    }
+  }
+
   await runCalculation();
   const prefix = d.estimated ? "Estimation 3D" : "Fichier slicé importé";
   const platesTxt = d.plates_count > 1 ? ` (${d.plates_count} plateaux)` : "";

@@ -35,16 +35,18 @@ def parse_gcode_text(text: str, filename: str = "") -> dict[str, Any]:
     lines = text.splitlines()
     sample = "\n".join(lines[:200] + lines[-200:])
 
-    # Poids (Bambu / Orca / Prusa)
+    # Poids (Bambu / Orca / Prusa) - supporte aussi les listes séparées par des virgules (ex: 48.17, 2.98)
     for pat in [
-        r"total filament weight \[g\]\s*[:=]\s*([\d.,]+)",
-        r"filament used \[g\]\s*[:=]\s*([\d.,]+)",
-        r"total filament used \[g\]\s*[:=]\s*([\d.,]+)",
+        r"total filament weight \[g\]\s*[:=]\s*([^\r\n;]+)",
+        r"total filament used \[g\]\s*[:=]\s*([^\r\n;]+)",
+        r"filament used \[g\]\s*[:=]\s*([^\r\n;]+)",
     ]:
         m = re.search(pat, sample, re.IGNORECASE)
         if m:
-            weight_g = float(m.group(1).replace(",", "."))
-            break
+            nums = re.findall(r"\d+(?:[.,]\d+)?", m.group(1))
+            if nums:
+                weight_g = sum(float(n.replace(",", ".")) for n in nums)
+                break
 
     # Durée (Bambu / Orca / Prusa) - priorité à 'total estimated time'
     for pat in [
