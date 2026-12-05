@@ -31,15 +31,18 @@ def parse_gcode_text(text: str, filename: str = "") -> dict[str, Any]:
     hours: float | None = None
     material: str | None = None
 
-    # Cherche d'abord dans les 200 premières et 200 dernières lignes (résumé slicer)
+    # Cherche dans les 500 premières et 1000 dernières lignes (couvre Creality Print, Orca, Bambu, Cura, Prusa)
     lines = text.splitlines()
-    sample = "\n".join(lines[:200] + lines[-200:])
+    sample = "\n".join(lines[:500] + lines[-1000:])
 
-    # Poids (Bambu / Orca / Prusa) - supporte aussi les listes séparées par des virgules (ex: 48.17, 2.98)
+    # Poids (Bambu / Orca / Prusa / Creality Print) - supporte aussi les listes séparées par virgules
     for pat in [
         r"total filament weight \[g\]\s*[:=]\s*([^\r\n;]+)",
         r"total filament used \[g\]\s*[:=]\s*([^\r\n;]+)",
         r"filament used \[g\]\s*[:=]\s*([^\r\n;]+)",
+        r"estimated_filament_weight\s*[:=]\s*([^\r\n;]+)",
+        r"filament[_\s]+weight\s*[:=]\s*([^\r\n;]+)",
+        r"material[_\s]+weight\s*[:=]\s*([^\r\n;]+)",
     ]:
         m = re.search(pat, sample, re.IGNORECASE)
         if m:
@@ -48,11 +51,19 @@ def parse_gcode_text(text: str, filename: str = "") -> dict[str, Any]:
                 weight_g = sum(float(n.replace(",", ".")) for n in nums)
                 break
 
-    # Durée (Bambu / Orca / Prusa) - priorité à 'total estimated time'
+    # Fallback Cura / Creality : ;Filament used: 15.1m (conversion approximative 1m PLA 1.75mm ≈ 2.98g)
+    if weight_g is None:
+        m_meters = re.search(r";\s*Filament used\s*:\s*([\d.,]+)\s*m\b", sample, re.IGNORECASE)
+        if m_meters:
+            weight_g = float(m_meters.group(1).replace(",", ".")) * 2.98
+
+    # Durée (Bambu / Orca / Prusa / Creality) - priorité à 'total estimated time'
     for pat in [
         r"total estimated time\s*[:=]\s*([^\r\n;]+)",
         r"estimated printing time \(normal mode\)\s*[:=]\s*([^\r\n;]+)",
         r"estimated printing time\s*[:=]\s*([^\r\n;]+)",
+        r"model printing time\s*[:=]\s*([^\r\n;]+)",
+        r"print(?:ing)?[_\s]+time\s*[:=]\s*([^\r\n;]+)",
     ]:
         m = re.search(pat, sample, re.IGNORECASE)
         if m:
@@ -61,14 +72,20 @@ def parse_gcode_text(text: str, filename: str = "") -> dict[str, Any]:
                 hours = parsed_h
                 break
 
-    # Durée Cura (;TIME:8130 en secondes)
+    # Durée Cura / Creality (;TIME:8130 ou ; TIME: 8130 en secondes)
     if hours is None:
-        m_cura = re.search(r";TIME:(\d+)", sample)
+        m_cura = re.search(r";\s*TIME\s*:\s*(\d+)", sample, re.IGNORECASE)
         if m_cura:
             hours = int(m_cura.group(1)) / 3600.0
 
+    # Fallback nom de fichier (ex: Rack_PLA_3h0m.gcode, Connector_PLA_12m27s.gcode)
+    if hours is None and filename:
+        parsed_fn = _parse_time_string(Path(filename).stem)
+        if parsed_fn > 0:
+            hours = parsed_fn
+
     # Matière
-    m_mat = re.search(r"filament_type\s*[:=]\s*([A-Za-z0-9_+\-]+)", sample, re.IGNORECASE)
+    m_mat = re.search(r"(?:filament_type|material_type|material)\s*[:=]\s*([A-Za-z0-9_+\-]+)", sample, re.IGNORECASE)
     if m_mat:
         material = m_mat.group(1).strip()
 

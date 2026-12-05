@@ -184,3 +184,22 @@ def test_multi_gcode_files_aggregation(tmp_path: Path):
     assert res["data"]["print_hours"] == 3
     assert res["data"]["print_minutes"] == 45
     assert res["data"]["plates_count"] == 2
+
+
+def test_creality_print_gcode_formats():
+    from app.slicer_parser import parse_gcode_text
+
+    # 1. Creality / Cura avec espaces + mètres + gros bloc config à la fin (>300 lignes)
+    big_footer = "\n".join([f"; config_line_{i} = 1" for i in range(350)])
+    gc1 = f"; TIME: 10800\n; Filament used: 10.0m\nG1 X10 Y10\n; total filament weight [g] : 31.2\n{big_footer}"
+    r1 = parse_gcode_text(gc1, "Rack_PLA_3h0m.gcode")
+    assert r1["weight_g"] == 31.2
+    assert r1["print_hours"] == 3
+    assert r1["print_minutes"] == 0
+
+    # 2. Fallback nom de fichier si aucune durée dans les commentaires
+    gc2 = "; filament_weight = 18.5\nG1 X0 Y0\n"
+    r2 = parse_gcode_text(gc2, "Lid_PLA_2h33m.gcode")
+    assert r2["weight_g"] == 18.5
+    assert r2["print_hours"] == 2
+    assert r2["print_minutes"] == 33
