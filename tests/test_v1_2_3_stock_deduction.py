@@ -168,3 +168,19 @@ def test_gcode_comma_separated_weights():
     assert res["weight_g"] == 51.15
     assert res["print_hours"] == 2
     assert res["print_minutes"] == 25
+
+
+def test_multi_gcode_files_aggregation(tmp_path: Path):
+    from main import DesktopAPI
+
+    g1 = tmp_path / "plateau_1.gcode"
+    g2 = tmp_path / "plateau_2.gcode"
+    g1.write_text("; total estimated time: 1h 15m 0s\n; total filament weight [g] : 22.5\n", encoding="utf-8")
+    g2.write_text("; total estimated time: 2h 30m 0s\n; total filament weight [g] : 37.5\n", encoding="utf-8")
+
+    res = DesktopAPI().parse_slicer_paths([str(g1), str(g2)])
+    assert res["ok"] is True
+    assert res["data"]["weight_g"] == 60.0
+    assert res["data"]["print_hours"] == 3
+    assert res["data"]["print_minutes"] == 45
+    assert res["data"]["plates_count"] == 2

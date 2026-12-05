@@ -227,7 +227,7 @@ def _signed_tri_volume(
     ) / 6.0
 
 
-def _parse_stl_triangles(raw: bytes, max_tris: int = 18000) -> tuple[list[list[float]], float]:
+def _parse_stl_triangles(raw: bytes, max_tris: int = 80000) -> tuple[list[list[float]], float]:
     """Parse un fichier STL (binaire ou ASCII) et retourne (triangles_decimes, volume_cm3)."""
     tris: list[list[float]] = []
     vol_mm3 = 0.0
@@ -321,7 +321,7 @@ def _extract_mesh_groups_from_root(root: ET.Element) -> dict[str, list[list[floa
     return groups
 
 
-def _parse_3mf_triangles(zf: zipfile.ZipFile, max_tris: int = 18000) -> tuple[list[list[float]], float]:
+def _parse_3mf_triangles(zf: zipfile.ZipFile, max_tris: int = 80000) -> tuple[list[list[float]], float]:
     """Extrait les triangles (tous plateaux inclus) et le volume (cm³) d'une archive .3mf."""
     model_files = sorted(n for n in zf.namelist() if n.lower().endswith(".model"))
     mesh_groups: list[list[list[float]]] = []

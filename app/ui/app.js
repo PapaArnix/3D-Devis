@@ -31,6 +31,14 @@ function fmtNum(val) {
   });
 }
 
+function fmtDurationHours(totalHours) {
+  const totalMins = Math.max(0, Math.round((Number(totalHours) || 0) * 60));
+  const h = Math.floor(totalMins / 60);
+  const m = totalMins % 60;
+  if (h === 0) return `${m} min`;
+  return m > 0 ? `${h} h ${String(m).padStart(2, "0")} min` : `${h} h`;
+}
+
 function showToast(msg) {
   const el = document.getElementById("toast");
   el.textContent = msg;
@@ -103,7 +111,7 @@ async function runCalculation() {
   document.getElementById("box_corrected_weight").textContent = `${fmtNum(res.corrected_weight)} ${unitLabel}`;
   document.getElementById("box_electricity_cost").textContent = fmtEur(res.electricity_cost);
   document.getElementById("box_depreciation_cost").textContent = fmtEur(res.depreciation_cost);
-  document.getElementById("box_print_time").textContent = `${fmtNum(res.total_print_hours)} h`;
+  document.getElementById("box_print_time").textContent = fmtDurationHours(res.total_print_hours);
   document.getElementById("box_maintenance_cost").textContent = fmtEur(res.maintenance_cost);
   document.getElementById("box_labor_cost").textContent = fmtEur(res.labor_cost);
   document.getElementById("box_other_cost").textContent = fmtEur(res.other_costs);
@@ -280,7 +288,7 @@ function addCurrentProjectToQuote() {
   const unitHt = res.effective_ht_per_piece ?? res.price_ht_per_piece;
   state.quoteItems.push({
     title: inputs.project_name,
-    details: `${inputs.technology} • ${inputs.material_name} • ${fmtNum(res.corrected_weight)} ${unit} • ${fmtNum(res.total_print_hours)} h`,
+    details: `${inputs.technology} • ${inputs.material_name} • ${fmtNum(res.corrected_weight)} ${unit} • ${fmtDurationHours(res.total_print_hours)}`,
     quantity: res.quantity,
     unit_ht: unitHt,
     vat_percent: inputs.vat_percent,
@@ -853,7 +861,7 @@ function renderCatalog() {
       <td style="font-weight:700;">${thumb}${escapeHtml(c.name)}</td>
       <td>${escapeHtml(inp.technology || "FDM")} • ${escapeHtml(inp.material_name || "")}</td>
       <td class="num">${fmtNum(sum.corrected_weight)} ${unit}</td>
-      <td class="num">${fmtNum(sum.total_print_hours)} h</td>
+      <td class="num">${fmtDurationHours(sum.total_print_hours)}</td>
       <td class="num">${fmtEur(sum.price_ht)}</td>
       <td class="num" style="font-weight:700; color:var(--accent);">${fmtEur(sum.price_ttc)}</td>
       <td style="text-align:right; white-space:nowrap; display:flex; gap:6px; justify-content:flex-end;">
@@ -884,7 +892,7 @@ window.addCatalogToQuote = function (cid) {
   const unit = inp.technology === "RESIN" ? "ml" : "g";
   state.quoteItems.push({
     title: item.name,
-    details: `${inp.technology || "FDM"} • ${inp.material_name || ""} • ${fmtNum(sum.corrected_weight)} ${unit} • ${fmtNum(sum.total_print_hours)} h`,
+    details: `${inp.technology || "FDM"} • ${inp.material_name || ""} • ${fmtNum(sum.corrected_weight)} ${unit} • ${fmtDurationHours(sum.total_print_hours)}`,
     quantity: inp.quantity || 1,
     unit_ht: sum.price_ht || 0,
     vat_percent: inp.vat_percent || 0,

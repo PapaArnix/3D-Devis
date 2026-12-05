@@ -1,14 +1,14 @@
 [Setup]
 AppId={{8E7B9C12-4D3A-4E2B-9A11-3D10DE715001}
 AppName=3D Devis
-AppVersion=1.2.6
+AppVersion=1.2.7
 AppPublisher=PapaArnix
 AppPublisherURL=https://github.com/PapaArnix/3D-Devis
 DefaultDirName={autopf}\3D Devis
 DefaultGroupName=3D Devis
 AllowNoIcons=yes
 OutputDir=dist
-OutputBaseFilename=3D_Devis_Setup_v1.2.6
+OutputBaseFilename=3D_Devis_Setup_v1.2.7
 SetupIconFile=app\ui\icon.ico
 Compression=lzma2
 SolidCompression=yes

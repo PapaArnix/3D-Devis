@@ -128,13 +128,99 @@ class DesktopAPI:
         try:
             paths = webview.windows[0].create_file_dialog(
                 webview.FileDialog.OPEN,
+                allow_multiple=True,
                 file_types=("Modeles 3D (*.3mf;*.stl;*.gcode)", "Tous les fichiers (*.*)"),
             )
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
         if not paths:
             return {"ok": False, "cancelled": True}
-        return self.parse_slicer_path(paths[0])
+        if len(paths) == 1:
+            return self.parse_slicer_path(paths[0])
+        return self.parse_slicer_paths(list(paths))
+
+    def parse_slicer_paths(self, path_strs: list[str]) -> dict[str, Any]:
+        """Agrège plusieurs fichiers (.gcode, .3mf, .stl) sélectionnés ensemble."""
+        try:
+            total_w = 0.0
+            total_h = 0.0
+            has_w = False
+            has_h = False
+            any_estimated = False
+            material = None
+            total_plates = 0
+            total_vol = 0.0
+            combined_tris: list[list[float]] = []
+            names: list[str] = []
+
+            for p_str in path_strs:
+                single = self.parse_slicer_path(p_str)
+                if not single.get("ok"):
+                    return single
+                d = single.get("data") or {}
+                m = single.get("mesh") or {}
+
+                if d.get("project_name"):
+                    names.append(d["project_name"])
+                if d.get("weight_g") is not None:
+                    total_w += float(d["weight_g"])
+                    has_w = True
+                if d.get("print_hours") is not None:
+                    total_h += float(d["print_hours"]) + float(d.get("print_minutes") or 0) / 60.0
+                    has_h = True
+                if d.get("estimated"):
+                    any_estimated = True
+                if not material and d.get("material"):
+                    material = d["material"]
+                total_plates += int(d.get("plates_count") or 1)
+                total_vol += float(m.get("volume_cm3") or 0.0)
+                if m.get("has_mesh") and m.get("triangles"):
+                    combined_tris.extend(m["triangles"])
+
+            h_int = int(total_h)
+            m_int = int(round((total_h - h_int) * 60))
+            if m_int == 60:
+                h_int += 1
+                m_int = 0
+
+            # Décimation globale si cumul > 80 000 triangles
+            if len(combined_tris) > 80000:
+                step = max(1, len(combined_tris) // 80000)
+                combined_tris = combined_tris[::step]
+
+            dims = None
+            if combined_tris:
+                xs = [t[i] for t in combined_tris for i in (0, 3, 6)]
+                ys = [t[i] for t in combined_tris for i in (1, 4, 7)]
+                zs = [t[i] for t in combined_tris for i in (2, 5, 8)]
+                dims = {
+                    "x": round(max(xs) - min(xs), 1),
+                    "y": round(max(ys) - min(ys), 1),
+                    "z": round(max(zs) - min(zs), 1),
+                }
+
+            proj_name = names[0] if len(names) == 1 else f"{names[0]} (+{len(names) - 1})" if names else "Projet multi-fichiers"
+            return {
+                "ok": True,
+                "data": {
+                    "project_name": proj_name,
+                    "weight_g": round(total_w, 2) if has_w else None,
+                    "print_hours": h_int if has_h else None,
+                    "print_minutes": m_int if has_h else None,
+                    "material": material,
+                    "plates_count": max(total_plates, len(path_strs)),
+                    "estimated": any_estimated,
+                    "volume_cm3": round(total_vol, 2),
+                },
+                "mesh": {
+                    "has_mesh": bool(combined_tris),
+                    "triangles": combined_tris,
+                    "dimensions": dims,
+                    "volume_cm3": round(total_vol, 2),
+                },
+            }
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
 
     def parse_slicer_path(self, path_str: str) -> dict[str, Any]:
         try:
