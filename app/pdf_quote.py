@@ -82,36 +82,47 @@ def generate_quote_pdf(quote_data: dict[str, Any], output_path: Path) -> Path:
     pdf.set_fill_color(232, 108, 44)
     pdf.rect(0, 34, 210, 1.5, style="F")
 
-    title_x = 14
     logo_path_str = str(company.get("logo_path") or "").strip()
     if logo_path_str and Path(logo_path_str).exists():
         try:
-            pdf.image(logo_path_str, x=14, y=5.5, h=22)
-            title_x = 42
-        except Exception:
-            title_x = 14
+            from PIL import Image
 
-    pdf.set_xy(title_x, 9)
+            with Image.open(logo_path_str) as im:
+                iw, ih = im.size
+            max_w, max_h = 62.0, 22.0
+            scale = min(max_w / max(1, iw), max_h / max(1, ih))
+            draw_w = iw * scale
+            draw_h = ih * scale
+            draw_y = 5.5 + (max_h - draw_h) / 2.0
+            pdf.image(logo_path_str, x=14, y=draw_y, w=draw_w, h=draw_h)
+        except Exception:
+            try:
+                pdf.image(logo_path_str, x=14, y=5.5, h=22)
+            except Exception:
+                pass
+
+    # Titre centré au milieu du bandeau (évite tout chevauchement avec un logo large)
+    pdf.set_xy(75, 11)
     pdf.set_font(ff, "B", 20)
     pdf.set_text_color(255, 255, 255)
-    pdf.cell(75, 10, doc_type)
+    pdf.cell(60, 10, doc_type, align="C")
 
-    pdf.set_xy(110, 8)
+    pdf.set_xy(136, 8)
     pdf.set_font(ff, "B", 11)
     pdf.set_text_color(232, 108, 44)
-    pdf.cell(86, 6, f"N° {quote_number}", align="R")
+    pdf.cell(60, 6, f"N° {quote_number}", align="R")
 
-    pdf.set_xy(110, 15)
+    pdf.set_xy(136, 15)
     pdf.set_font(ff, "", 9)
     pdf.set_text_color(210, 210, 215)
-    pdf.cell(86, 5, f"Date d'émission : {issue_date_str}", align="R")
-    pdf.set_xy(110, 20.5)
+    pdf.cell(60, 5, f"Date d'émission : {issue_date_str}", align="R")
+    pdf.set_xy(136, 20.5)
     if is_invoice:
         ref_quote = quote_data.get("source_quote_number") or ""
         sub_line = f"Réf. devis : {ref_quote}" if ref_quote else "Facture acquittée / à régler"
-        pdf.cell(86, 5, sub_line, align="R")
+        pdf.cell(60, 5, sub_line, align="R")
     else:
-        pdf.cell(86, 5, f"Valable jusqu'au : {valid_until_str}", align="R")
+        pdf.cell(60, 5, f"Valable jusqu'au : {valid_until_str}", align="R")
 
     # Blocs Émetteur & Client
     y_blocks = 43
