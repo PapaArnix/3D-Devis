@@ -342,6 +342,7 @@ async function renderHistory() {
         <select class="status-select" onchange="changeQuoteStatus('${eid}', this.value)">
           <option value="En attente" ${st === "En attente" ? "selected" : ""}>En attente</option>
           <option value="Accepté" ${st === "Accepté" ? "selected" : ""}>Accepté</option>
+          <option value="Annulé" ${st === "Annulé" ? "selected" : ""}>Annulé</option>
           <option value="Refusé" ${st === "Refusé" ? "selected" : ""}>Refusé</option>
         </select>
       </td>
@@ -367,6 +368,8 @@ window.changeQuoteStatus = async function (entryId, status) {
   }
   if (res && res.deducted_g > 0) {
     showToast(`Statut : ${status} — ${fmtNum(res.deducted_g)} g/ml déduits du stock !`);
+  } else if (res && res.restocked_g > 0) {
+    showToast(`Statut : ${status} — ${fmtNum(res.restocked_g)} g/ml remis en stock !`);
   } else {
     showToast(`Statut mis à jour : ${status}`);
   }
@@ -714,7 +717,8 @@ async function importSlicerFile() {
 
   await runCalculation();
   const prefix = d.estimated ? "Estimation 3D" : "Fichier slicé importé";
-  showToast(`${prefix} : ${d.weight_g ?? "?"} g • ${d.print_hours ?? 0}h${String(d.print_minutes ?? 0).padStart(2, "0")}`);
+  const platesTxt = d.plates_count > 1 ? ` (${d.plates_count} plateaux)` : "";
+  showToast(`${prefix}${platesTxt} : ${d.weight_g ?? "?"} g • ${d.print_hours ?? 0}h${String(d.print_minutes ?? 0).padStart(2, "0")}`);
 }
 
 /* --- MULTI-COULEURS / AMS --- */

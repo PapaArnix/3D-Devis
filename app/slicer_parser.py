@@ -103,56 +103,108 @@ def parse_slicer_file(file_path: str | Path) -> dict[str, Any]:
             "print_hours": None,
             "print_minutes": None,
             "material": None,
+            "plates_count": 1,
         }
         with zipfile.ZipFile(path, "r") as zf:
             names = zf.namelist()
 
-            # 1. Bambu Studio / OrcaSlicer / PrusaSlicer slice_info.config
+            # 1. Bambu Studio / OrcaSlicer / PrusaSlicer slice_info.config (mono ou multi-plateaux)
             slice_info_candidates = [n for n in names if n.lower().endswith("slice_info.config")]
             if slice_info_candidates:
-                xml_bytes = zf.read(slice_info_candidates[0])
-                try:
-                    root = ET.fromstring(xml_bytes)
-                    total_sec = 0.0
-                    total_w = 0.0
-                    mat_found = None
-                    for meta in root.iter("metadata"):
-                        k = meta.attrib.get("key", "")
-                        v = meta.attrib.get("value", "")
-                        if k == "prediction" and v:
-                            total_sec += float(v)
-                        elif k == "weight" and v:
-                            total_w += float(v)
-                    for fil in root.iter("filament"):
-                        if fil.attrib.get("type") and not mat_found:
-                            mat_found = fil.attrib["type"]
-                        if fil.attrib.get("used_g") and total_w == 0.0:
-                            total_w += float(fil.attrib["used_g"])
-                    if total_w > 0:
-                        result["weight_g"] = round(total_w, 2)
-                    if total_sec > 0:
-                        hrs = total_sec / 3600.0
-                        h_int = int(hrs)
-                        m_int = int(round((hrs - h_int) * 60))
+                total_sec = 0.0
+                total_w = 0.0
+                mat_found = None
+                plate_count = 0
+
+                for si_name in slice_info_candidates:
+                    try:
+                        root = ET.fromstring(zf.read(si_name))
+                    except ET.ParseError:
+                        continue
+
+                    plates = list(root.iter("plate"))
+                    sections = plates if plates else [root]
+                    for sec in sections:
+                        plate_sec = 0.0
+                        plate_w = 0.0
+                        plate_fil_w = 0.0
+                        for meta in sec.iter("metadata"):
+                            k = meta.attrib.get("key", "")
+                            v = meta.attrib.get("value", "")
+                            if k == "prediction" and v:
+                                try:
+                                    plate_sec += float(v)
+                                except ValueError:
+                                    pass
+                            elif k == "weight" and v:
+                                try:
+                                    plate_w += float(v)
+                                except ValueError:
+                                    pass
+                        for fil in sec.iter("filament"):
+                            if fil.attrib.get("type") and not mat_found:
+                                mat_found = fil.attrib["type"]
+                            if fil.attrib.get("used_g"):
+                                try:
+                                    plate_fil_w += float(fil.attrib["used_g"])
+                                except ValueError:
+                                    pass
+
+                        if plate_sec > 0 or plate_w > 0 or plate_fil_w > 0:
+                            plate_count += 1
+                        total_sec += plate_sec
+                        total_w += plate_w if plate_w > 0 else plate_fil_w
+
+                if plate_count > 0:
+                    result["plates_count"] = plate_count
+                if total_w > 0:
+                    result["weight_g"] = round(total_w, 2)
+                if total_sec > 0:
+                    hrs = total_sec / 3600.0
+                    h_int = int(hrs)
+                    m_int = int(round((hrs - h_int) * 60))
+                    if m_int == 60:
+                        h_int += 1
+                        m_int = 0
+                    result["print_hours"] = h_int
+                    result["print_minutes"] = m_int
+                if mat_found:
+                    result["material"] = mat_found
+
+            # 2. Fallback : tous les fichiers .gcode embarqués dans le .3mf (ex: plate_1.gcode, plate_2.gcode)
+            if result["weight_g"] is None or result["print_hours"] is None:
+                gcodes = sorted(n for n in names if n.lower().endswith(".gcode"))
+                if gcodes:
+                    g_total_w = 0.0
+                    g_total_h = 0.0
+                    g_has_w = False
+                    g_has_h = False
+                    g_mat = None
+                    for gc in gcodes:
+                        g_text = zf.read(gc).decode("utf-8", errors="ignore")
+                        parsed_g = parse_gcode_text(g_text, filename=path.name)
+                        if parsed_g.get("weight_g") is not None:
+                            g_total_w += float(parsed_g["weight_g"])
+                            g_has_w = True
+                        if parsed_g.get("print_hours") is not None:
+                            g_total_h += float(parsed_g["print_hours"]) + float(parsed_g.get("print_minutes") or 0) / 60.0
+                            g_has_h = True
+                        if not g_mat and parsed_g.get("material"):
+                            g_mat = parsed_g["material"]
+
+                    if result["weight_g"] is None and g_has_w:
+                        result["weight_g"] = round(g_total_w, 2)
+                    if result["print_hours"] is None and g_has_h:
+                        h_int = int(g_total_h)
+                        m_int = int(round((g_total_h - h_int) * 60))
                         if m_int == 60:
                             h_int += 1
                             m_int = 0
                         result["print_hours"] = h_int
                         result["print_minutes"] = m_int
-                    if mat_found:
-                        result["material"] = mat_found
-                except ET.ParseError:
-                    pass
-
-            # 2. Fallback : gcode embarqué dans le .3mf
-            if result["weight_g"] is None or result["print_hours"] is None:
-                gcodes = [n for n in names if n.lower().endswith(".gcode")]
-                if gcodes:
-                    g_text = zf.read(gcodes[0]).decode("utf-8", errors="ignore")
-                    parsed_g = parse_gcode_text(g_text, filename=path.name)
-                    for k in ("weight_g", "print_hours", "print_minutes", "material"):
-                        if result[k] is None and parsed_g.get(k) is not None:
-                            result[k] = parsed_g[k]
+                    if result["material"] is None and g_mat:
+                        result["material"] = g_mat
+                    result["plates_count"] = max(result["plates_count"], len(gcodes))
         return result
 
     raise ValueError("Format non supporté. Utilisez un fichier .gcode ou .3mf.")
@@ -239,16 +291,17 @@ def _parse_3mf_triangles(zf: zipfile.ZipFile, max_tris: int = 18000) -> tuple[li
                         ))
                 elif tag_l.endswith("triangles") and vertices:
                     tri_elems = list(child)
-                    step = max(1, len(tri_elems) // max_tris)
-                    for idx, t in enumerate(tri_elems):
+                    for t in tri_elems:
                         i1 = int(t.attrib.get("v1", 0))
                         i2 = int(t.attrib.get("v2", 0))
                         i3 = int(t.attrib.get("v3", 0))
                         if i1 < len(vertices) and i2 < len(vertices) and i3 < len(vertices):
                             v1, v2, v3 = vertices[i1], vertices[i2], vertices[i3]
                             vol_mm3 += _signed_tri_volume(v1[0], v1[1], v1[2], v2[0], v2[1], v2[2], v3[0], v3[1], v3[2])
-                            if idx % step == 0:
-                                all_tris.append([v1[0], v1[1], v1[2], v2[0], v2[1], v2[2], v3[0], v3[1], v3[2]])
+                            all_tris.append([v1[0], v1[1], v1[2], v2[0], v2[1], v2[2], v3[0], v3[1], v3[2]])
+    if len(all_tris) > max_tris:
+        step = max(1, len(all_tris) // max_tris)
+        all_tris = all_tris[::step]
     return all_tris, round(abs(vol_mm3) / 1000.0, 2)
 
 

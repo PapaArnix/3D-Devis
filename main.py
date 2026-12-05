@@ -219,11 +219,12 @@ class DesktopAPI:
         return delete_catalog_item(item_id)
 
     def set_quote_status(self, entry_id: str, status: str) -> dict[str, Any]:
-        history, deducted_g = update_quote_status(entry_id, status)
+        history, deducted_g, restocked_g = update_quote_status(entry_id, status)
         return {
             "history": history,
             "stock": load_stock(),
             "deducted_g": deducted_g,
+            "restocked_g": restocked_g,
         }
 
     def convert_quote_to_invoice(self, entry_id: str) -> dict[str, Any]:
@@ -250,7 +251,7 @@ class DesktopAPI:
             invoice_data["company"] = cfg.get("company", {})
 
             generate_quote_pdf(invoice_data, output_path)
-            _, deducted_g = update_quote_status(entry_id, "Accepté")
+            _, deducted_g, _ = update_quote_status(entry_id, "Accepté")
             os.startfile(str(output_path))
             return {
                 "ok": True,

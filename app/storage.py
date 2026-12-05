@@ -256,6 +256,19 @@ def deduct_stock(item_id: str, amount: float) -> list[dict[str, Any]]:
     return stock
 
 
+def restock_stock(item_id: str, amount: float) -> list[dict[str, Any]]:
+    """Remet en stock une quantité de filament/résine (ex: devis annulé)."""
+    ensure_dirs()
+    stock = load_stock()
+    for item in stock:
+        if item.get("id") == item_id:
+            remaining = float(item.get("remaining_g", 0.0)) + max(0.0, float(amount))
+            item["remaining_g"] = round(remaining, 2)
+            break
+    STOCK_FILE.write_text(json.dumps(stock, indent=2, ensure_ascii=False), encoding="utf-8")
+    return stock
+
+
 def next_invoice_number(increment: bool = False) -> str:
     config = load_config()
     seq = int(config.get("last_invoice_seq", 0)) + 1
@@ -281,17 +294,18 @@ def save_company_logo(src_path: str | Path) -> str:
     return str(dest)
 
 
-def update_quote_status(entry_id: str, status: str) -> tuple[list[dict[str, Any]], float]:
-    """Met à jour le statut d'un devis et déduit le stock de filament s'il passe à 'Accepté'."""
+def update_quote_status(entry_id: str, status: str) -> tuple[list[dict[str, Any]], float, float]:
+    """Met à jour le statut d'un devis : déduit le stock sur 'Accepté', restocke sur 'Annulé'."""
     ensure_dirs()
     history = load_quotes_history()
     deducted_total_g = 0.0
+    restocked_total_g = 0.0
 
     for item in history:
         if item.get("id") == entry_id:
             item["status"] = status
+            payload = item.get("quote_payload") or {}
             if status == "Accepté" and not item.get("stock_deducted"):
-                payload = item.get("quote_payload") or {}
                 for line in payload.get("items", []):
                     qty = max(1, int(line.get("quantity", 1)))
                     for usage in line.get("stock_usage", []):
@@ -301,10 +315,20 @@ def update_quote_status(entry_id: str, status: str) -> tuple[list[dict[str, Any]
                             deduct_stock(spool_id, grams)
                             deducted_total_g += grams
                 item["stock_deducted"] = True
+            elif status == "Annulé" and item.get("stock_deducted"):
+                for line in payload.get("items", []):
+                    qty = max(1, int(line.get("quantity", 1)))
+                    for usage in line.get("stock_usage", []):
+                        spool_id = usage.get("spool_id")
+                        grams = float(usage.get("grams_per_piece", 0.0)) * qty
+                        if spool_id and grams > 0:
+                            restock_stock(spool_id, grams)
+                            restocked_total_g += grams
+                item["stock_deducted"] = False
             break
 
     QUOTES_FILE.write_text(json.dumps(history, indent=2, ensure_ascii=False), encoding="utf-8")
-    return history, round(deducted_total_g, 2)
+    return history, round(deducted_total_g, 2), round(restocked_total_g, 2)
 
 
 def load_clients() -> list[dict[str, Any]]:
