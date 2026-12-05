@@ -46,10 +46,10 @@ def parse_gcode_text(text: str, filename: str = "") -> dict[str, Any]:
             weight_g = float(m.group(1).replace(",", "."))
             break
 
-    # Durée (Bambu / Orca / Prusa)
+    # Durée (Bambu / Orca / Prusa) - priorité à 'total estimated time'
     for pat in [
-        r"estimated printing time \(normal mode\)\s*[:=]\s*([^\r\n;]+)",
         r"total estimated time\s*[:=]\s*([^\r\n;]+)",
+        r"estimated printing time \(normal mode\)\s*[:=]\s*([^\r\n;]+)",
         r"estimated printing time\s*[:=]\s*([^\r\n;]+)",
     ]:
         m = re.search(pat, sample, re.IGNORECASE)
@@ -81,6 +81,7 @@ def parse_gcode_text(text: str, filename: str = "") -> dict[str, Any]:
         "weight_g": round(weight_g, 2) if weight_g is not None else None,
         "print_hours": h_int if hours is not None else None,
         "print_minutes": m_int if hours is not None else None,
+        "exact_hours": hours,
         "material": material,
     }
 
@@ -108,9 +109,43 @@ def parse_slicer_file(file_path: str | Path) -> dict[str, Any]:
         with zipfile.ZipFile(path, "r") as zf:
             names = zf.namelist()
 
-            # 1. Bambu Studio / OrcaSlicer / PrusaSlicer slice_info.config (mono ou multi-plateaux)
+            # 1. Priorité aux fichiers .gcode embarqués (plate_1.gcode, plate_2.gcode, ...) : temps exact du slicer
+            gcodes = sorted(n for n in names if n.lower().endswith(".gcode"))
+            if gcodes:
+                g_total_w = 0.0
+                g_total_h = 0.0
+                g_has_w = False
+                g_has_h = False
+                g_mat = None
+                for gc in gcodes:
+                    g_text = zf.read(gc).decode("utf-8", errors="ignore")
+                    parsed_g = parse_gcode_text(g_text, filename=path.name)
+                    if parsed_g.get("weight_g") is not None:
+                        g_total_w += float(parsed_g["weight_g"])
+                        g_has_w = True
+                    if parsed_g.get("exact_hours") is not None:
+                        g_total_h += float(parsed_g["exact_hours"])
+                        g_has_h = True
+                    if not g_mat and parsed_g.get("material"):
+                        g_mat = parsed_g["material"]
+
+                if g_has_w:
+                    result["weight_g"] = round(g_total_w, 2)
+                if g_has_h:
+                    h_int = int(g_total_h)
+                    m_int = int(round((g_total_h - h_int) * 60))
+                    if m_int == 60:
+                        h_int += 1
+                        m_int = 0
+                    result["print_hours"] = h_int
+                    result["print_minutes"] = m_int
+                if g_mat:
+                    result["material"] = g_mat
+                result["plates_count"] = max(1, len(gcodes))
+
+            # 2. Bambu Studio / OrcaSlicer / PrusaSlicer slice_info.config (si pas de gcode ou infos manquantes)
             slice_info_candidates = [n for n in names if n.lower().endswith("slice_info.config")]
-            if slice_info_candidates:
+            if slice_info_candidates and (result["weight_g"] is None or result["print_hours"] is None):
                 total_sec = 0.0
                 total_w = 0.0
                 mat_found = None
@@ -122,13 +157,13 @@ def parse_slicer_file(file_path: str | Path) -> dict[str, Any]:
                     except ET.ParseError:
                         continue
 
-                    plates = list(root.iter("plate"))
+                    plates = list(root.findall("plate"))
                     sections = plates if plates else [root]
                     for sec in sections:
                         plate_sec = 0.0
                         plate_w = 0.0
                         plate_fil_w = 0.0
-                        for meta in sec.iter("metadata"):
+                        for meta in sec.findall("metadata"):
                             k = meta.attrib.get("key", "")
                             v = meta.attrib.get("value", "")
                             if k == "prediction" and v:
@@ -141,7 +176,7 @@ def parse_slicer_file(file_path: str | Path) -> dict[str, Any]:
                                     plate_w += float(v)
                                 except ValueError:
                                     pass
-                        for fil in sec.iter("filament"):
+                        for fil in sec.findall("filament"):
                             if fil.attrib.get("type") and not mat_found:
                                 mat_found = fil.attrib["type"]
                             if fil.attrib.get("used_g"):
@@ -156,10 +191,10 @@ def parse_slicer_file(file_path: str | Path) -> dict[str, Any]:
                         total_w += plate_w if plate_w > 0 else plate_fil_w
 
                 if plate_count > 0:
-                    result["plates_count"] = plate_count
-                if total_w > 0:
+                    result["plates_count"] = max(result["plates_count"], plate_count)
+                if result["weight_g"] is None and total_w > 0:
                     result["weight_g"] = round(total_w, 2)
-                if total_sec > 0:
+                if result["print_hours"] is None and total_sec > 0:
                     hrs = total_sec / 3600.0
                     h_int = int(hrs)
                     m_int = int(round((hrs - h_int) * 60))
@@ -168,43 +203,8 @@ def parse_slicer_file(file_path: str | Path) -> dict[str, Any]:
                         m_int = 0
                     result["print_hours"] = h_int
                     result["print_minutes"] = m_int
-                if mat_found:
+                if result["material"] is None and mat_found:
                     result["material"] = mat_found
-
-            # 2. Fallback : tous les fichiers .gcode embarqués dans le .3mf (ex: plate_1.gcode, plate_2.gcode)
-            if result["weight_g"] is None or result["print_hours"] is None:
-                gcodes = sorted(n for n in names if n.lower().endswith(".gcode"))
-                if gcodes:
-                    g_total_w = 0.0
-                    g_total_h = 0.0
-                    g_has_w = False
-                    g_has_h = False
-                    g_mat = None
-                    for gc in gcodes:
-                        g_text = zf.read(gc).decode("utf-8", errors="ignore")
-                        parsed_g = parse_gcode_text(g_text, filename=path.name)
-                        if parsed_g.get("weight_g") is not None:
-                            g_total_w += float(parsed_g["weight_g"])
-                            g_has_w = True
-                        if parsed_g.get("print_hours") is not None:
-                            g_total_h += float(parsed_g["print_hours"]) + float(parsed_g.get("print_minutes") or 0) / 60.0
-                            g_has_h = True
-                        if not g_mat and parsed_g.get("material"):
-                            g_mat = parsed_g["material"]
-
-                    if result["weight_g"] is None and g_has_w:
-                        result["weight_g"] = round(g_total_w, 2)
-                    if result["print_hours"] is None and g_has_h:
-                        h_int = int(g_total_h)
-                        m_int = int(round((g_total_h - h_int) * 60))
-                        if m_int == 60:
-                            h_int += 1
-                            m_int = 0
-                        result["print_hours"] = h_int
-                        result["print_minutes"] = m_int
-                    if result["material"] is None and g_mat:
-                        result["material"] = g_mat
-                    result["plates_count"] = max(result["plates_count"], len(gcodes))
         return result
 
     raise ValueError("Format non supporté. Utilisez un fichier .gcode ou .3mf.")
@@ -266,17 +266,34 @@ def _parse_stl_triangles(raw: bytes, max_tris: int = 18000) -> tuple[list[list[f
     return tris, round(abs(vol_mm3) / 1000.0, 2)
 
 
-def _parse_3mf_triangles(zf: zipfile.ZipFile, max_tris: int = 18000) -> tuple[list[list[float]], float]:
-    """Extrait les triangles et le volume (cm³) depuis les fichiers .model d'une archive .3mf."""
-    model_files = [n for n in zf.namelist() if n.lower().endswith(".model")]
-    all_tris: list[list[float]] = []
-    vol_mm3 = 0.0
-    for mf in model_files:
-        try:
-            root = ET.fromstring(zf.read(mf))
-        except ET.ParseError:
+def _parse_3mf_transform(raw: str | None) -> tuple[float, ...]:
+    """Parse une matrice affine 3MF (12 floats) ou retourne l'identité."""
+    if not raw:
+        return (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0)
+    parts = [float(x) for x in raw.strip().split()]
+    if len(parts) == 12:
+        return tuple(parts)
+    return (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0)
+
+
+def _apply_3mf_transform(pt: tuple[float, float, float], m: tuple[float, ...]) -> tuple[float, float, float]:
+    x, y, z = pt
+    return (
+        m[0] * x + m[3] * y + m[6] * z + m[9],
+        m[1] * x + m[4] * y + m[7] * z + m[10],
+        m[2] * x + m[5] * y + m[8] * z + m[11],
+    )
+
+
+def _extract_mesh_groups_from_root(root: ET.Element) -> dict[str, list[list[float]]]:
+    """Extrait les triangles par object_id depuis un document XML .model."""
+    groups: dict[str, list[list[float]]] = {}
+    for idx_obj, obj in enumerate(root.iter()):
+        if not obj.tag.lower().endswith("object"):
             continue
-        for mesh in root.iter():
+        oid = obj.attrib.get("id", f"obj_{idx_obj}")
+        obj_tris: list[list[float]] = []
+        for mesh in obj.iter():
             if not mesh.tag.lower().endswith("mesh"):
                 continue
             vertices: list[tuple[float, float, float]] = []
@@ -290,15 +307,87 @@ def _parse_3mf_triangles(zf: zipfile.ZipFile, max_tris: int = 18000) -> tuple[li
                             float(v.attrib.get("z", 0)),
                         ))
                 elif tag_l.endswith("triangles") and vertices:
-                    tri_elems = list(child)
-                    for t in tri_elems:
+                    for t in child:
                         i1 = int(t.attrib.get("v1", 0))
                         i2 = int(t.attrib.get("v2", 0))
                         i3 = int(t.attrib.get("v3", 0))
                         if i1 < len(vertices) and i2 < len(vertices) and i3 < len(vertices):
                             v1, v2, v3 = vertices[i1], vertices[i2], vertices[i3]
-                            vol_mm3 += _signed_tri_volume(v1[0], v1[1], v1[2], v2[0], v2[1], v2[2], v3[0], v3[1], v3[2])
-                            all_tris.append([v1[0], v1[1], v1[2], v2[0], v2[1], v2[2], v3[0], v3[1], v3[2]])
+                            obj_tris.append([v1[0], v1[1], v1[2], v2[0], v2[1], v2[2], v3[0], v3[1], v3[2]])
+        if obj_tris:
+            groups[oid] = obj_tris
+    return groups
+
+
+def _parse_3mf_triangles(zf: zipfile.ZipFile, max_tris: int = 18000) -> tuple[list[list[float]], float]:
+    """Extrait les triangles (tous plateaux inclus) et le volume (cm³) d'une archive .3mf."""
+    model_files = sorted(n for n in zf.namelist() if n.lower().endswith(".model"))
+    mesh_groups: list[list[list[float]]] = []
+    vol_mm3 = 0.0
+
+    # Lit d'abord les transforms dans 3D/3dmodel.model si présents
+    root_transforms: dict[str, tuple[float, ...]] = {}
+    main_model = next((n for n in model_files if n.lower() == "3d/3dmodel.model"), None)
+    if main_model:
+        try:
+            m_root = ET.fromstring(zf.read(main_model))
+            for item in m_root.iter():
+                if item.tag.lower().endswith("item") and item.attrib.get("objectid"):
+                    root_transforms[item.attrib["objectid"]] = _parse_3mf_transform(item.attrib.get("transform"))
+        except ET.ParseError:
+            pass
+
+    for mf in model_files:
+        try:
+            root = ET.fromstring(zf.read(mf))
+        except ET.ParseError:
+            continue
+        objs = _extract_mesh_groups_from_root(root)
+        for oid, tris in objs.items():
+            mat = root_transforms.get(oid)
+            if mat:
+                transformed: list[list[float]] = []
+                for t in tris:
+                    p1 = _apply_3mf_transform((t[0], t[1], t[2]), mat)
+                    p2 = _apply_3mf_transform((t[3], t[4], t[5]), mat)
+                    p3 = _apply_3mf_transform((t[6], t[7], t[8]), mat)
+                    vol_mm3 += _signed_tri_volume(*p1, *p2, *p3)
+                    transformed.append([*p1, *p2, *p3])
+                mesh_groups.append(transformed)
+            else:
+                for t in tris:
+                    vol_mm3 += _signed_tri_volume(t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7], t[8])
+                mesh_groups.append(tris)
+
+    # Si plusieurs objets/plateaux se chevauchent en XY, on les décale côte à côte pour tout voir
+    all_tris: list[list[float]] = []
+    placed_boxes: list[tuple[float, float, float, float]] = []
+    cursor_x = 0.0
+
+    for grp in mesh_groups:
+        xs = [t[i] for t in grp for i in (0, 3, 6)]
+        ys = [t[i] for t in grp for i in (1, 4, 7)]
+        min_x, max_x = min(xs), max(xs)
+        min_y, max_y = min(ys), max(ys)
+
+        overlaps = any(
+            not (max_x < bx1 or min_x > bx2 or max_y < by1 or min_y > by2)
+            for (bx1, bx2, by1, by2) in placed_boxes
+        )
+        if overlaps:
+            dx = cursor_x - min_x + 15.0
+            shifted = [
+                [t[0] + dx, t[1], t[2], t[3] + dx, t[4], t[5], t[6] + dx, t[7], t[8]]
+                for t in grp
+            ]
+            all_tris.extend(shifted)
+            placed_boxes.append((min_x + dx, max_x + dx, min_y, max_y))
+            cursor_x = max(cursor_x, max_x + dx)
+        else:
+            all_tris.extend(grp)
+            placed_boxes.append((min_x, max_x, min_y, max_y))
+            cursor_x = max(cursor_x, max_x)
+
     if len(all_tris) > max_tris:
         step = max(1, len(all_tris) // max_tris)
         all_tris = all_tris[::step]

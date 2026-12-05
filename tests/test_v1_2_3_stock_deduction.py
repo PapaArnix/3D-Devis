@@ -110,3 +110,51 @@ def test_cancel_quote_restocks_spools_and_multiplate_3mf(tmp_path: Path, monkeyp
     assert parsed["weight_g"] == 65.0
     assert parsed["print_hours"] == 2
     assert parsed["print_minutes"] == 30
+
+
+def test_multiplate_gcode_3mf_time_and_3d_layout(tmp_path: Path):
+    import zipfile
+    from app.slicer_parser import extract_mesh_preview, parse_slicer_file
+
+    multi_path = tmp_path / "multi_gcode.3mf"
+    gcode_1 = "; model printing time: 1h 10m 0s; total estimated time: 1h 25m 0s\n; total filament weight [g] : 30.5\n; filament_type = PLA\n"
+    gcode_2 = "; model printing time: 2h 0m 0s; total estimated time: 2h 20m 0s\n; total filament weight [g] : 45.5\n"
+
+    # Deux objets centrés en (0..10, 0..10, 0..10) sur deux fichiers .model -> doivent être décalés côte à côte
+    model_xml = """<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+  <resources>
+    <object id="1" type="model">
+      <mesh>
+        <vertices>
+          <vertex x="0" y="0" z="0"/>
+          <vertex x="10" y="0" z="0"/>
+          <vertex x="10" y="10" z="0"/>
+          <vertex x="0" y="0" z="10"/>
+        </vertices>
+        <triangles>
+          <triangle v1="0" v2="1" v3="2"/>
+          <triangle v1="0" v2="1" v3="3"/>
+        </triangles>
+      </mesh>
+    </object>
+  </resources>
+</model>"""
+
+    with zipfile.ZipFile(multi_path, "w") as zf:
+        zf.writestr("Metadata/plate_1.gcode", gcode_1)
+        zf.writestr("Metadata/plate_2.gcode", gcode_2)
+        zf.writestr("3D/Objects/object_1.model", model_xml)
+        zf.writestr("3D/Objects/object_2.model", model_xml)
+
+    parsed = parse_slicer_file(multi_path)
+    assert parsed["plates_count"] == 2
+    assert parsed["weight_g"] == 76.0
+    # 1h25 + 2h20 = 3h45
+    assert parsed["print_hours"] == 3
+    assert parsed["print_minutes"] == 45
+
+    mesh = extract_mesh_preview(multi_path)
+    assert mesh["has_mesh"] is True
+    # Les 2 objets de 10mm décalés de 15mm donnent une largeur X >= 25mm
+    assert mesh["dimensions"]["x"] >= 25.0
