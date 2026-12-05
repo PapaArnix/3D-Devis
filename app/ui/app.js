@@ -138,18 +138,21 @@ async function runCalculation() {
     netRow.style.display = "none";
   }
 
+  const isEn = document.getElementById("langSelect")?.value === "en";
   document.getElementById("sum_ht").textContent = fmtEur(effHt);
   document.getElementById("sum_vat").textContent = fmtEur(effVat);
   document.getElementById("sum_breakeven").textContent = res.break_even_units
-    ? `${res.break_even_units} objets vendus`
+    ? `${res.break_even_units} ${isEn ? "units sold" : "objets vendus"}`
     : "—";
 
   document.getElementById("sum_ttc").textContent = fmtEur(effTtc);
-  const tierText = tierDiscountPct > 0 ? ` • Remise volume -${tierDiscountPct}%` : "";
+  const tierText = tierDiscountPct > 0 ? ` • ${isEn ? "Volume discount" : "Remise volume"} -${tierDiscountPct}%` : "";
+  const perUnit = isEn ? "per piece" : "par pièce";
+  const batchLabel = isEn ? "Batch total" : "Total lot";
   document.getElementById("sum_batch_info").textContent =
     res.quantity > 1
-      ? `par pièce (Total lot ×${res.quantity} : ${fmtEur(effBatchTtc)}${tierText})`
-      : `par pièce${tierText}`;
+      ? `${perUnit} (${batchLabel} ×${res.quantity} : ${fmtEur(effBatchTtc)}${tierText})`
+      : `${perUnit}${tierText}`;
 }
 
 function populateMaterialPresets() {
@@ -1121,6 +1124,10 @@ function applyLanguage(lang) {
   });
   const sel = document.getElementById("langSelect");
   if (sel) sel.value = l;
+  if (state.importedFiles.length === 0) {
+    document.getElementById("importedFilesSummary").textContent = l === "en" ? "No file imported" : "Aucun fichier importé";
+  }
+  runCalculation();
 }
 
 /* --- TABLEAU DE BORD / STATISTIQUES --- */
