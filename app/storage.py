@@ -281,15 +281,30 @@ def save_company_logo(src_path: str | Path) -> str:
     return str(dest)
 
 
-def update_quote_status(entry_id: str, status: str) -> list[dict[str, Any]]:
+def update_quote_status(entry_id: str, status: str) -> tuple[list[dict[str, Any]], float]:
+    """Met à jour le statut d'un devis et déduit le stock de filament s'il passe à 'Accepté'."""
     ensure_dirs()
     history = load_quotes_history()
+    deducted_total_g = 0.0
+
     for item in history:
         if item.get("id") == entry_id:
             item["status"] = status
+            if status == "Accepté" and not item.get("stock_deducted"):
+                payload = item.get("quote_payload") or {}
+                for line in payload.get("items", []):
+                    qty = max(1, int(line.get("quantity", 1)))
+                    for usage in line.get("stock_usage", []):
+                        spool_id = usage.get("spool_id")
+                        grams = float(usage.get("grams_per_piece", 0.0)) * qty
+                        if spool_id and grams > 0:
+                            deduct_stock(spool_id, grams)
+                            deducted_total_g += grams
+                item["stock_deducted"] = True
             break
+
     QUOTES_FILE.write_text(json.dumps(history, indent=2, ensure_ascii=False), encoding="utf-8")
-    return history
+    return history, round(deducted_total_g, 2)
 
 
 def load_clients() -> list[dict[str, Any]]:

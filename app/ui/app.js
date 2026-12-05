@@ -254,6 +254,25 @@ function updateQuoteTotals() {
   document.getElementById("q_total_ttc").textContent = fmtEur(totalTtc);
 }
 
+function getCurrentStockUsage() {
+  if (!state.lastCalc) return [];
+  const { inputs, res } = state.lastCalc;
+  if (document.getElementById("ams_enabled").checked && state.amsRows.length > 0) {
+    const wasteFactor = 1 + Math.max(0, Number(inputs.waste_percent) || 0) / 100;
+    return state.amsRows
+      .filter((r) => r.spool_id && Number(r.grams) > 0)
+      .map((r) => ({
+        spool_id: r.spool_id,
+        grams_per_piece: round2(Number(r.grams) * wasteFactor),
+      }));
+  }
+  const sid = document.getElementById("stock_spool_select").value;
+  if (sid) {
+    return [{ spool_id: sid, grams_per_piece: res.corrected_weight }];
+  }
+  return [];
+}
+
 function addCurrentProjectToQuote() {
   if (!state.lastCalc) return;
   const { inputs, res } = state.lastCalc;
@@ -266,6 +285,7 @@ function addCurrentProjectToQuote() {
     unit_ht: unitHt,
     vat_percent: inputs.vat_percent,
     thumbnail: state.currentThumbnail || "",
+    stock_usage: getCurrentStockUsage(),
   });
   renderQuoteItems();
   showToast(`« ${inputs.project_name} » ajouté au devis !`);
@@ -339,16 +359,31 @@ async function renderHistory() {
 
 window.changeQuoteStatus = async function (entryId, status) {
   if (!entryId) return;
-  await window.pywebview.api.set_quote_status(entryId, status);
-  showToast(`Statut mis à jour : ${status}`);
+  const res = await window.pywebview.api.set_quote_status(entryId, status);
+  if (res && res.stock) {
+    state.stock = res.stock;
+    renderStock();
+    renderStockSpoolSelect();
+  }
+  if (res && res.deducted_g > 0) {
+    showToast(`Statut : ${status} — ${fmtNum(res.deducted_g)} g/ml déduits du stock !`);
+  } else {
+    showToast(`Statut mis à jour : ${status}`);
+  }
 };
 
 window.convertToInvoice = async function (entryId) {
   if (!entryId) return;
   const res = await window.pywebview.api.convert_quote_to_invoice(entryId);
   if (res.ok) {
+    if (res.stock) {
+      state.stock = res.stock;
+      renderStock();
+      renderStockSpoolSelect();
+    }
     await renderHistory();
-    showToast(`Facture PDF générée : ${res.filename}`);
+    const extra = res.deducted_g > 0 ? ` (${fmtNum(res.deducted_g)} g/ml déduits du stock)` : "";
+    showToast(`Facture PDF générée : ${res.filename}${extra}`);
   } else {
     showToast(`Erreur : ${res.error}`);
   }
@@ -763,6 +798,7 @@ async function saveCurrentToCatalog() {
     name: inputs.project_name || "Pièce sans nom",
     inputs,
     thumbnail: state.currentThumbnail || "",
+    stock_usage: getCurrentStockUsage(),
     summary: {
       price_ht: res.price_ht_per_piece,
       price_ttc: res.price_ttc_per_piece,
@@ -839,6 +875,7 @@ window.addCatalogToQuote = function (cid) {
     unit_ht: sum.price_ht || 0,
     vat_percent: inp.vat_percent || 0,
     thumbnail: item.thumbnail || "",
+    stock_usage: item.stock_usage || [],
   });
   renderQuoteItems();
   showToast(`« ${item.name} » ajouté au devis !`);

@@ -218,8 +218,13 @@ class DesktopAPI:
     def delete_catalog_entry(self, item_id: str) -> list[dict[str, Any]]:
         return delete_catalog_item(item_id)
 
-    def set_quote_status(self, entry_id: str, status: str) -> list[dict[str, Any]]:
-        return update_quote_status(entry_id, status)
+    def set_quote_status(self, entry_id: str, status: str) -> dict[str, Any]:
+        history, deducted_g = update_quote_status(entry_id, status)
+        return {
+            "history": history,
+            "stock": load_stock(),
+            "deducted_g": deducted_g,
+        }
 
     def convert_quote_to_invoice(self, entry_id: str) -> dict[str, Any]:
         try:
@@ -245,9 +250,15 @@ class DesktopAPI:
             invoice_data["company"] = cfg.get("company", {})
 
             generate_quote_pdf(invoice_data, output_path)
-            update_quote_status(entry_id, "Accepté")
+            _, deducted_g = update_quote_status(entry_id, "Accepté")
             os.startfile(str(output_path))
-            return {"ok": True, "filename": filename, "path": str(output_path)}
+            return {
+                "ok": True,
+                "filename": filename,
+                "path": str(output_path),
+                "stock": load_stock(),
+                "deducted_g": deducted_g,
+            }
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
