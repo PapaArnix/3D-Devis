@@ -32,6 +32,7 @@ from app.storage import (
     deduct_stock,
     delete_catalog_item,
     delete_client,
+    delete_production_order,
     delete_profile,
     delete_quote_history,
     delete_stock_item,
@@ -39,6 +40,7 @@ from app.storage import (
     load_catalog,
     load_clients,
     load_config,
+    load_production,
     load_profiles,
     load_quotes_history,
     load_stock,
@@ -50,6 +52,7 @@ from app.storage import (
     save_config,
     save_profile,
     save_stock_item,
+    update_production_order,
     update_quote_status,
 )
 
@@ -71,6 +74,7 @@ class DesktopAPI:
             "stock": load_stock(),
             "clients": load_clients(),
             "catalog": load_catalog(),
+            "production": load_production(),
             "next_quote_number": next_quote_number(increment=False),
         }
 
@@ -385,9 +389,57 @@ class DesktopAPI:
         return {
             "history": history,
             "stock": load_stock(),
+            "production": load_production(),
             "deducted_g": deducted_g,
             "restocked_g": restocked_g,
         }
+
+    def get_production(self) -> list[dict[str, Any]]:
+        return load_production()
+
+    def update_production_item(
+        self,
+        order_id: str,
+        stage: str | None = None,
+        tracking_number: str | None = None,
+        notes: str | None = None,
+    ) -> list[dict[str, Any]]:
+        return update_production_order(order_id, stage=stage, tracking_number=tracking_number, notes=notes)
+
+    def delete_production_item(self, order_id: str) -> list[dict[str, Any]]:
+        return delete_production_order(order_id)
+
+    def export_delivery_note_pdf(self, order_id: str) -> dict[str, Any]:
+        try:
+            orders = load_production()
+            order = next((o for o in orders if o.get("id") == order_id), None)
+            if not order:
+                return {"ok": False, "error": "Commande introuvable."}
+
+            cfg = load_config()
+            src_num = order.get("quote_number") or "001"
+            bl_num = f"BL-{src_num}"
+            client_name = order.get("client_name") or "Client"
+            filename = f"{_safe_filename(bl_num)}_{_safe_filename(client_name)}.pdf"
+            output_path = EXPORT_DIR / filename
+
+            bl_data = {
+                "doc_type": "BON DE LIVRAISON",
+                "quote_number": bl_num,
+                "source_quote_number": src_num,
+                "tracking_number": order.get("tracking_number") or "",
+                "issue_date": datetime.now().strftime("%d/%m/%Y"),
+                "company": cfg.get("company", {}),
+                "client": order.get("client") or {"name": client_name, "email": order.get("client_email", "")},
+                "items": order.get("items") or [],
+                "language": cfg.get("language", "fr"),
+                "theme": cfg.get("theme", "ember"),
+            }
+            generate_quote_pdf(bl_data, output_path)
+            os.startfile(str(output_path))
+            return {"ok": True, "filename": filename, "path": str(output_path)}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
 
     def convert_quote_to_invoice(self, entry_id: str) -> dict[str, Any]:
         try:
@@ -422,6 +474,7 @@ class DesktopAPI:
                 "filename": filename,
                 "path": str(output_path),
                 "stock": load_stock(),
+                "production": load_production(),
                 "deducted_g": deducted_g,
             }
         except Exception as exc:

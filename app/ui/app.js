@@ -6,6 +6,7 @@ const state = {
   stock: [],
   clients: [],
   catalog: [],
+  production: [],
   amsRows: [],
   importedFiles: [],
   quoteItems: [],
@@ -391,6 +392,10 @@ window.changeQuoteStatus = async function (entryId, status) {
     renderStock();
     renderStockSpoolSelect();
   }
+  if (res && res.production) {
+    state.production = res.production;
+    renderProduction();
+  }
   if (res && res.deducted_g > 0) {
     showToast(`Statut : ${status} — ${fmtNum(res.deducted_g)} g/ml déduits du stock !`);
   } else if (res && res.restocked_g > 0) {
@@ -408,6 +413,10 @@ window.convertToInvoice = async function (entryId) {
       state.stock = res.stock;
       renderStock();
       renderStockSpoolSelect();
+    }
+    if (res.production) {
+      state.production = res.production;
+      renderProduction();
     }
     await renderHistory();
     const extra = res.deducted_g > 0 ? ` (${fmtNum(res.deducted_g)} g/ml déduits du stock)` : "";
@@ -1130,6 +1139,134 @@ function applyLanguage(lang) {
   runCalculation();
 }
 
+/* --- PRODUCTION & SUIVI CLIENT --- */
+function renderProduction() {
+  const container = document.getElementById("productionContainer");
+  if (!container) return;
+
+  const orders = state.production || [];
+  const todo = orders.filter((o) => o.stage === "À imprimer").length;
+  const wip = orders.filter((o) => o.stage === "En cours").length;
+  const post = orders.filter((o) => o.stage === "Post-traitement").length;
+  const done = orders.filter((o) => o.stage === "Prêt / Expédié").length;
+
+  document.getElementById("prod_kpi_todo").textContent = String(todo);
+  document.getElementById("prod_kpi_wip").textContent = String(wip);
+  document.getElementById("prod_kpi_post").textContent = String(post);
+  document.getElementById("prod_kpi_done").textContent = String(done);
+
+  const activeCount = todo + wip + post;
+  const badge = document.getElementById("prodCountBadge");
+  if (badge) {
+    badge.textContent = String(activeCount);
+    badge.style.display = activeCount > 0 ? "inline-block" : "none";
+  }
+
+  if (orders.length === 0) {
+    container.innerHTML = `<div class="empty-state">Aucune commande en production.<br>Passez un devis en statut <strong>« Accepté »</strong> dans l'historique pour l'ajouter automatiquement ici.</div>`;
+    return;
+  }
+
+  let html = `<table class="quote-table">
+    <thead>
+      <tr>
+        <th>Commande / Client</th>
+        <th>Pièces</th>
+        <th>Étape</th>
+        <th>N° de suivi</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>`;
+
+  orders.forEach((o) => {
+    const oid = escapeHtml(o.id);
+    const itemsSummary = (o.items || [])
+      .map((i) => `${i.quantity || 1}× ${escapeHtml(i.title || "Pièce")}`)
+      .join(", ");
+    const st = o.stage || "À imprimer";
+
+    html += `<tr>
+      <td>
+        <div style="font-weight:700;">${escapeHtml(o.quote_number || "—")}</div>
+        <div style="font-size:12px; color:var(--muted);">${escapeHtml(o.client_name || "")}</div>
+      </td>
+      <td style="max-width:260px; font-size:12.5px;">${itemsSummary || "—"}</td>
+      <td>
+        <select class="status-select" onchange="changeProdStage('${oid}', this.value)">
+          <option value="À imprimer" ${st === "À imprimer" ? "selected" : ""}>À imprimer</option>
+          <option value="En cours" ${st === "En cours" ? "selected" : ""}>En cours</option>
+          <option value="Post-traitement" ${st === "Post-traitement" ? "selected" : ""}>Post-traitement</option>
+          <option value="Prêt / Expédié" ${st === "Prêt / Expédié" ? "selected" : ""}>Prêt / Expédié</option>
+        </select>
+      </td>
+      <td style="width:155px;">
+        <input type="text" value="${escapeHtml(o.tracking_number || "")}" placeholder="N° suivi colis..." onchange="updateProdTracking('${oid}', this.value)" style="font-size:12px; padding:5px 8px;" />
+      </td>
+      <td style="text-align:right; white-space:nowrap; display:flex; gap:6px; justify-content:flex-end;">
+        <button class="btn btn-secondary btn-sm" title="Envoyer un email d'avancement au client" onclick="notifyProdClient('${oid}')">Email</button>
+        <button class="btn btn-primary btn-sm" title="Générer le Bon de livraison PDF" onclick="exportDeliveryNote('${oid}')">Bon livraison</button>
+        <button class="btn btn-danger" onclick="removeProdOrder('${oid}')">✕</button>
+      </td>
+    </tr>`;
+  });
+
+  html += `</tbody></table>`;
+  container.innerHTML = html;
+}
+
+window.changeProdStage = async function (oid, stage) {
+  state.production = await window.pywebview.api.update_production_item(oid, stage, null, null);
+  renderProduction();
+  showToast(`Production : ${stage}`);
+};
+
+window.updateProdTracking = async function (oid, tracking) {
+  state.production = await window.pywebview.api.update_production_item(oid, null, tracking.trim(), null);
+  showToast("Numéro de suivi enregistré !");
+};
+
+window.notifyProdClient = function (oid) {
+  const o = state.production.find((x) => x.id === oid);
+  if (!o) return;
+  const isEn = document.getElementById("langSelect")?.value === "en";
+  const stageMapEn = {
+    "À imprimer": "Queued for printing",
+    "En cours": "Currently printing",
+    "Post-traitement": "In post-processing",
+    "Prêt / Expédié": "Ready / Shipped",
+  };
+  const stageTxt = isEn ? stageMapEn[o.stage] || o.stage : o.stage;
+  const trk = o.tracking_number
+    ? isEn
+      ? `\nTracking number: ${o.tracking_number}`
+      : `\nNuméro de suivi : ${o.tracking_number}`
+    : "";
+  const subject = isEn
+    ? `Order update ${o.quote_number} — ${stageTxt}`
+    : `Suivi de votre commande ${o.quote_number} — ${stageTxt}`;
+  const body = isEn
+    ? `Hello ${o.client_name},\n\nYour 3D printing order (${o.quote_number}) status is now: ${stageTxt}.${trk}\n\nBest regards.`
+    : `Bonjour ${o.client_name},\n\nVoici l'avancement de votre commande d'impression 3D (${o.quote_number}) : ${stageTxt}.${trk}\n\nCordialement.`;
+  window.pywebview.api.open_url(`mailto:${encodeURIComponent(o.client_email || "")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`);
+};
+
+window.exportDeliveryNote = async function (oid) {
+  const res = await window.pywebview.api.export_delivery_note_pdf(oid);
+  if (res.ok) {
+    showToast(`Bon de livraison généré : ${res.filename}`);
+  } else {
+    showToast(`Erreur : ${res.error}`);
+  }
+};
+
+window.removeProdOrder = async function (oid) {
+  if (!confirm("Retirer cette commande de la file de production ?")) return;
+  state.production = await window.pywebview.api.delete_production_item(oid);
+  renderProduction();
+  showToast("Commande retirée de la production.");
+};
+
 /* --- TABLEAU DE BORD / STATISTIQUES --- */
 async function renderDashboard() {
   if (!window.pywebview || !window.pywebview.api) return;
@@ -1218,6 +1355,7 @@ async function initApp() {
   state.stock = boot.stock || [];
   state.clients = boot.clients || [];
   state.catalog = boot.catalog || [];
+  state.production = boot.production || [];
 
   if (boot.app_version) {
     document.getElementById("appVersionBadge").textContent = `v${boot.app_version}`;
@@ -1233,6 +1371,7 @@ async function initApp() {
   renderStock();
   renderClientsSelect();
   renderCatalog();
+  renderProduction();
   loadCompanyFields(boot.config);
   document.getElementById("quote_number").value = boot.next_quote_number;
   document.getElementById("quote_date").value = new Date().toLocaleDateString("fr-FR");

@@ -33,6 +33,7 @@ PROFILES_FILE = DATA_DIR / "machine_profiles.json"
 STOCK_FILE = DATA_DIR / "filament_stock.json"
 CLIENTS_FILE = DATA_DIR / "clients.json"
 CATALOG_FILE = DATA_DIR / "parts_catalog.json"
+PRODUCTION_FILE = DATA_DIR / "production_orders.json"
 EXPORT_DIR = _BASE_DIR / "devis_pdf"
 
 
@@ -329,6 +330,10 @@ def update_quote_status(entry_id: str, status: str) -> tuple[list[dict[str, Any]
                             restock_stock(spool_id, grams)
                             restocked_total_g += grams
                 item["stock_deducted"] = False
+            if status == "Accepté":
+                add_production_from_quote(item)
+            elif status in ("Annulé", "Refusé"):
+                remove_production_by_quote_id(entry_id)
             break
 
     QUOTES_FILE.write_text(json.dumps(history, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -399,3 +404,78 @@ def delete_catalog_item(item_id: str) -> list[dict[str, Any]]:
     catalog = [c for c in load_catalog() if c.get("id") != item_id]
     CATALOG_FILE.write_text(json.dumps(catalog, indent=2, ensure_ascii=False), encoding="utf-8")
     return catalog
+
+
+def load_production() -> list[dict[str, Any]]:
+    ensure_dirs()
+    if not PRODUCTION_FILE.exists():
+        return []
+    try:
+        data = json.loads(PRODUCTION_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except (json.JSONDecodeError, OSError):
+        return []
+
+
+def _save_production(orders: list[dict[str, Any]]) -> None:
+    ensure_dirs()
+    PRODUCTION_FILE.write_text(json.dumps(orders, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def add_production_from_quote(quote_entry: dict[str, Any]) -> list[dict[str, Any]]:
+    """Crée une commande de production depuis un devis accepté (sans doublon)."""
+    orders = load_production()
+    qid = quote_entry.get("id")
+    if qid and any(o.get("quote_id") == qid for o in orders):
+        return orders
+
+    payload = quote_entry.get("quote_payload") or {}
+    client = payload.get("client") or {}
+    order = {
+        "id": str(uuid.uuid4())[:8],
+        "quote_id": qid or "",
+        "quote_number": quote_entry.get("quote_number") or "",
+        "client_name": client.get("name") or quote_entry.get("client_name") or "Client",
+        "client_email": client.get("email") or "",
+        "client": client,
+        "items": payload.get("items") or [],
+        "stage": "À imprimer",
+        "tracking_number": "",
+        "notes": payload.get("notes") or "",
+        "created_at": datetime.now().strftime("%d/%m/%Y"),
+    }
+    orders.insert(0, order)
+    _save_production(orders)
+    return orders
+
+
+def remove_production_by_quote_id(quote_id: str) -> list[dict[str, Any]]:
+    orders = [o for o in load_production() if o.get("quote_id") != quote_id]
+    _save_production(orders)
+    return orders
+
+
+def update_production_order(
+    order_id: str,
+    stage: str | None = None,
+    tracking_number: str | None = None,
+    notes: str | None = None,
+) -> list[dict[str, Any]]:
+    orders = load_production()
+    for o in orders:
+        if o.get("id") == order_id:
+            if stage is not None:
+                o["stage"] = stage
+            if tracking_number is not None:
+                o["tracking_number"] = tracking_number
+            if notes is not None:
+                o["notes"] = notes
+            break
+    _save_production(orders)
+    return orders
+
+
+def delete_production_order(order_id: str) -> list[dict[str, Any]]:
+    orders = [o for o in load_production() if o.get("id") != order_id]
+    _save_production(orders)
+    return orders
